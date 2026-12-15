@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <title>NTA CBT Portal AIR 1</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <!-- KaTeX for High-Yield Mathematical Typography -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+
+  <style>
+    html, body {
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Plus Jakarta Sans', 'Roboto', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Keep authentic Roboto font on NTA Exam screen */
+    #exam-shell { font-family: 'Roboto', sans-serif; }
+
+    /* Authentic NTA Status Palette Button Shapes & Colors (Preserved Exact) */
+    .nta-not-visited { background-color: #f1f3f4; color: #333; border: 1px solid #c0c4c9; border-radius: 4px; }
+    .nta-not-answered { background-color: #e65100; color: #fff; clip-path: polygon(0% 0%, 100% 0%, 100% 70%, 50% 100%, 0% 70%); border-radius: 2px; }
+    .nta-answered { background-color: #2e7d32; color: #fff; clip-path: polygon(0% 30%, 50% 0%, 100% 30%, 100% 100%, 0% 100%); border-radius: 2px; }
+    .nta-marked { background-color: #6a1b9a; color: #fff; border-radius: 9999px; }
+    .nta-marked-answered { background-color: #6a1b9a; color: #fff; border-radius: 9999px; position: relative; }
+    .nta-marked-answered::after { content: ""; position: absolute; bottom: 2px; right: 2px; width: 8px; height: 8px; background-color: #00e676; border-radius: 2px; border: 1px solid #fff; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+
+    @keyframes slideUp {
+      from { opacity: 0; transform: translate(-50%, 14px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim { animation: slideUp 0.2s ease-out forwards; }
+
+    /* Clean Multi-Page Print Layout + Filtered Mistakes-Only Print Mode */
+    @media print {
+      body, html { height: auto !important; overflow: visible !important; background: white !important; }
+      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box { display: none !important; }
+      #results-screen { display: block !important; position: static !important; height: auto !important; overflow: visible !important; background: white !important; padding: 0 !important; }
+      .print-hide { display: none !important; }
+      body.print-mistakes-only .print-non-key { display: none !important; }
+      .solution-card { page-break-inside: avoid; break-inside: avoid; border: 1px solid #ccc; margin-bottom: 1.25rem; }
+      .solution-card * { color: #000 !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased flex flex-col">
+
+  <!-- TOAST -->
+  <div id="toast-box" class="hidden fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-[140] px-4 py-2.5 rounded-xl shadow-2xl text-xs sm:text-sm font-semibold text-white bg-slate-900 border border-slate-700 max-w-[92vw] text-center toast-anim"></div>
+
+  <!-- =================================================================== -->
+  <!-- REUSABLE IN-APP INPUT MODAL (REPLACES BLOCKED window.prompt)        -->
+  <!-- =================================================================== -->
+  <div id="app-input-modal" class="hidden fixed inset-0 z-[130] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="input-modal-title" class="font-bold text-sm text-slate-900">Create Folder</h3>
+        <button onclick="AppUI.closeInputModal()" class="text-slate-400 hover:text-slate-700 text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-3">
+        <label id="input-modal-label" class="block text-xs font-bold text-slate-600">Name</label>
+        <input id="input-modal-field" type="text" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:outline-none select-text">
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="AppUI.closeInputModal()" class="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold">Cancel</button>
+          <button id="input-modal-submit" onclick="AppUI.submitInputModal()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-sm">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- REUSABLE IN-APP CONFIRM MODAL (REPLACES BLOCKED window.confirm)     -->
+  <!-- =================================================================== -->
+  <div id="app-confirm-modal" class="hidden fixed inset-0 z-[130] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 id="confirm-modal-title" class="font-bold text-sm text-slate-900">Confirm Action</h3>
+        <button onclick="AppUI.closeConfirmModal()" class="text-slate-400 hover:text-slate-700 text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <p id="confirm-modal-msg" class="text-xs sm:text-sm text-slate-600 leading-relaxed"></p>
+        <div class="flex justify-end gap-2">
+          <button onclick="AppUI.closeConfirmModal()" class="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-bold">Cancel</button>
+          <button id="confirm-modal-ok" onclick="AppUI.submitConfirmModal()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold shadow-sm">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- FULL-SCREEN EXAMGOAL-STYLE DASHBOARD SHELL                          -->
+  <!-- =================================================================== -->
+  <div id="setup-screen" class="fixed inset-0 z-50 bg-slate-50 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- DESKTOP LEFT NAVIGATION RAIL (Windows / Tablet) -->
+    <aside class="hidden lg:flex w-64 bg-white border-r border-slate-200 flex-col flex-none">
+      <div class="p-5 border-b border-slate-100 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-900 text-white font-extrabold text-sm flex items-center justify-center shadow-md">NTA</div>
+        <div>
+          <div class="font-extrabold text-slate-900 text-sm tracking-tight">NTA CBT Portal</div>
+          <div class="text-[11px] font-semibold text-emerald-600">AIR 1 Edition</div>
+        </div>
+      </div>
+
+      <nav class="flex-1 p-3 space-y-1 text-xs font-semibold overflow-y-auto">
+        <button id="nav-side-setup" onclick="AppUI.switchDashTab('setup')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-transparent transition">
+          <span class="flex items-center gap-2.5"><span>🏠</span><span>Home &amp; Import</span></span>
+        </button>
+        <button id="nav-side-bank" onclick="AppUI.switchDashTab('bank')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-transparent transition">
+          <span class="flex items-center gap-2.5"><span>📁</span><span>Folders &amp; Tests</span></span>
+          <span id="bank-count-badge" class="bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button id="nav-side-history" onclick="AppUI.switchDashTab('history')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-transparent transition">
+          <span class="flex items-center gap-2.5"><span>📊</span><span>Attempts</span></span>
+          <span id="history-count-badge" class="bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button id="nav-side-srs" onclick="AppUI.switchDashTab('srs')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-transparent transition">
+          <span class="flex items-center gap-2.5"><span>🔁</span><span>SRS Speed</span></span>
+          <span id="srs-due-badge" class="bg-rose-100 text-rose-700 text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button id="nav-side-mistakes" onclick="AppUI.switchDashTab('mistakes')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-transparent transition">
+          <span class="flex items-center gap-2.5"><span>★</span><span>Mistake Notebook</span></span>
+          <span id="mistakes-count-badge" class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+        <button id="nav-side-trash" onclick="AppUI.switchDashTab('trash')" class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-transparent transition">
+          <span class="flex items-center gap-2.5"><span>🗑</span><span>Trash Bin</span></span>
+          <span id="trash-count-badge" class="bg-slate-200 text-slate-700 text-[10px] font-bold px-2 py-0.5 rounded-full">0</span>
+        </button>
+      </nav>
+
+      <div class="p-3 border-t border-slate-100">
+        <button onclick="AppUI.openSyncModal('wifi')" class="w-full p-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-left transition flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold flex items-center gap-1.5">
+              <span id="sync-status-dot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+              <span>Sync &amp; Settings</span>
+            </div>
+            <div class="text-[10px] text-slate-400 mt-0.5">Wi-Fi, Drive &amp; Gemini</div>
+          </div>
+          <span class="text-slate-400">⚙</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT COLUMN -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+      <!-- Top App Bar -->
+      <div class="bg-white border-b border-slate-200 px-4 py-3 sm:px-6 flex items-center justify-between gap-2 flex-none">
+        <div class="min-w-0">
+          <h1 id="app-page-title" class="text-base sm:text-lg font-extrabold text-slate-900 truncate">Home &amp; Quick Launch</h1>
+          <p id="app-page-subtitle" class="text-[11px] sm:text-xs text-slate-500 truncate">Import question papers, pick mode, or jump into a test</p>
+        </div>
+        <div class="flex items-center gap-2 flex-none">
+          <button id="pwa-install-btn" onclick="AppUI.triggerPwaInstall()" class="hidden px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">Install App</button>
+          <button onclick="AppUI.switchDashTab('srs')" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition">
+            <span>🔁 Due:</span>
+            <span id="top-srs-due-count">0</span>
+          </button>
+          <button onclick="AppUI.openSyncModal('wifi')" class="lg:hidden px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold">Sync / ⚙</button>
+        </div>
+      </div>
+
+      <!-- SCROLLABLE BODY -->
+      <div class="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-20 lg:pb-6">
+        <div class="max-w-5xl mx-auto">
+
+          <!-- ==================== PANEL 1: HOME & QUICK LAUNCH ==================== -->
+          <div id="dash-panel-setup" class="space-y-5">
+            <!-- KPI Row -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div onclick="AppUI.switchDashTab('bank')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 transition shadow-xs">
+                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Tests Saved</div>
+                <div id="kpi-tests-count" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
+                <div class="text-[10px] text-indigo-600 font-semibold mt-0.5">Open Folders &rarr;</div>
+              </div>
+              <div onclick="AppUI.switchDashTab('history')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-emerald-300 transition shadow-xs">
+                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Exams Taken</div>
+                <div id="kpi-attempts-count" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
+                <div class="text-[10px] text-emerald-600 font-semibold mt-0.5">View Analytics &rarr;</div>
+              </div>
+              <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Avg Accuracy</div>
+                <div id="kpi-avg-acc" class="text-2xl font-extrabold text-indigo-700 mt-1">—</div>
+                <div class="text-[10px] text-slate-400 font-semibold mt-0.5">Across all attempts</div>
+              </div>
+              <div onclick="AppUI.switchDashTab('srs')" class="cursor-pointer bg-gradient-to-br from-rose-50 to-white p-4 rounded-2xl border border-rose-200 hover:border-rose-400 transition shadow-xs">
+                <div class="text-[11px] font-bold text-rose-700 uppercase tracking-wide">SRS Due Today</div>
+                <div id="kpi-srs-due" class="text-2xl font-extrabold text-rose-700 mt-1">0</div>
+                <div class="text-[10px] text-rose-600 font-bold mt-0.5">Start Speed Drill &rarr;</div>
+              </div>
+            </div>
+
+            <!-- Resume Banner -->
+            <div id="resume-banner" class="hidden p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="font-extrabold text-sm">Unfinished Exam Found!</div>
+                <div class="text-amber-800">Pick up right where you left off with your saved timer and answers.</div>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="AppExam.discardSavedState()" class="px-3 py-2 bg-white border border-amber-300 text-red-700 rounded-xl font-bold">Discard</button>
+                <button onclick="AppExam.resumeSavedTest()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-sm">Resume Test</button>
+              </div>
+            </div>
+
+            <!-- Main 2-Column Workspace -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <!-- Left 7 Cols: Import & Configure Test -->
+              <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+                <div class="flex items-center justify-between">
+                  <h2 class="font-extrabold text-sm text-slate-900">Import &amp; Launch Mock Test</h2>
+                  <button onclick="AppUI.loadDemoQuestions()" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold">⚡ Load 3-Q Demo</button>
+                </div>
+
+                <!-- Active Paper Status Strip -->
+                <div class="bg-slate-50 border border-slate-200 p-3 rounded-xl text-xs grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div><span class="text-slate-500">Questions:</span> <strong id="setup-q-count" class="text-indigo-700">0</strong></div>
+                  <div><span class="text-slate-500">Marks:</span> <strong id="setup-total-marks" class="text-indigo-700">0</strong></div>
+                  <div><span class="text-slate-500">Scheme:</span> <strong>+4 / -1</strong></div>
+                  <div class="truncate"><span class="text-slate-500">Paper:</span> <strong id="setup-topic-label">None</strong></div>
+                </div>
+
+                <!-- File Upload & Sync Buttons -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label class="flex items-center justify-center gap-2 px-3 py-3 bg-indigo-50/80 border-2 border-dashed border-indigo-300 text-indigo-800 rounded-xl cursor-pointer hover:bg-indigo-100 transition text-xs font-bold">
+                    <span>📂 Choose .JSON / .TXT Paper</span>
+                    <input type="file" id="q-file-upload" accept=".txt,.json" class="hidden" onchange="AppUI.handleFileUpload(event)">
+                  </label>
+                  <button onclick="AppUI.openSyncModal('wifi')" class="px-3 py-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl hover:bg-emerald-100 transition text-xs font-bold">
+                    🔄 Sync Phone / Laptop / Drive
+                  </button>
+                </div>
+
+                <!-- Paste JSON -->
+                <div class="space-y-1.5">
+                  <textarea id="q-json-input" rows="2" placeholder="Or paste JSON question array [ { &quot;q&quot;: ..., &quot;options&quot;: [...], &quot;correct&quot;: 0 } ] here..." class="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-xl text-[11px] font-mono select-text focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex flex-wrap gap-3 text-slate-600 font-medium">
+                      <label class="flex items-center gap-1.5 cursor-pointer"><input id="auto-save-bank-chk" type="checkbox" checked class="rounded text-indigo-600"> Auto-save</label>
+                      <label class="flex items-center gap-1.5 cursor-pointer"><input id="shuffle-q-chk" type="checkbox" class="rounded text-indigo-600"> Shuffle Qs</label>
+                    </div>
+                    <div class="flex gap-1.5">
+                      <button onclick="AppUI.loadFromTextarea()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg text-[11px]">Load Text</button>
+                      <button onclick="AppUI.saveCurrentTestToBank(false)" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-[11px]">Save</button>
+                      <button onclick="AppUI.saveCurrentTestToBank(true)" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-[11px]">Save + Drive</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Metadata Grid -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Test Title</label>
+                    <input id="test-title-input" type="text" placeholder="e.g. Work, Energy & Power Mock 01" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Save to Folder</label>
+                    <select id="test-folder-select" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Subject / Chapter</label>
+                    <input id="test-subject-input" type="text" value="Physics" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Candidate Name</label>
+                    <input id="candidate-name-input" type="text" value="CANDIDATE 101" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Duration (Minutes)</label>
+                    <div class="flex items-center gap-1.5">
+                      <input id="test-timer-input" type="number" min="1" max="300" value="90" class="w-16 px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs font-bold">
+                      <button onclick="document.getElementById('test-timer-input').value=45" class="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-bold">45m</button>
+                      <button onclick="document.getElementById('test-timer-input').value=90" class="px-2 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg text-[11px] font-bold">90m</button>
+                      <button onclick="document.getElementById('test-timer-input').value=180" class="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-bold">180m</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Exam Mode</label>
+                    <select id="test-mode-select" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold">
+                      <option value="exam">Strict NTA Exam Mode</option>
+                      <option value="tutor">Tutor Mode (Instant Check)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button onclick="AppExam.startTest({ shuffle: document.getElementById('shuffle-q-chk').checked })" class="w-full py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-extrabold rounded-xl shadow-md transition text-sm">
+                  Start Examination &rarr;
+                </button>
+              </div>
+
+              <!-- Right 5 Cols: Recent Activity + Quick Tips -->
+              <div class="lg:col-span-5 space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h2 class="font-extrabold text-sm text-slate-900">Recent Attempts</h2>
+                    <button onclick="AppUI.switchDashTab('history')" class="text-xs font-bold text-indigo-600 hover:underline">View All</button>
+                  </div>
+                  <div id="home-recent-list" class="space-y-2"></div>
+                </div>
+
+                <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 shadow-sm space-y-2">
+                  <div class="text-xs font-bold uppercase tracking-wider text-indigo-300">Desktop Shortcuts (Inside Exam)</div>
+                  <div class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-200 pt-1">
+                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">1-4</kbd> Pick Option</div>
+                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">Enter</kbd> Save &amp; Next</div>
+                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">← / →</kbd> Prev / Next</div>
+                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">S</kbd> ★ Star Q</div>
+                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">N</kbd> 📝 In-Test Note</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== PANEL 2: ANKI NESTED FOLDERS & TEST BANK ==================== -->
+          <div id="dash-panel-bank" class="hidden space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <input id="bank-search-input" oninput="AppUI.renderFoldersAndTests()" type="text" placeholder="Search tests by title or subject..." class="flex-1 min-w-[200px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+              <button onclick="AppUI.createNewFolder(null)" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">+ New Folder</button>
+              <button onclick="AppUI.openSyncModal('wifi')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">Sync Devices</button>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div id="folder-tree-container" class="lg:col-span-5 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs space-y-2"></div>
+              <div id="saved-tests-list" class="lg:col-span-7 space-y-2.5"></div>
+            </div>
+          </div>
+
+          <!-- ==================== PANEL 3: ATTEMPTS HISTORY ==================== -->
+          <div id="dash-panel-history" class="hidden space-y-3">
+            <div id="attempt-history-list" class="space-y-2.5"></div>
+          </div>
+
+          <!-- ==================== PANEL 4: SRS SPEED-BUILDER ==================== -->
+          <div id="dash-panel-srs" class="hidden space-y-4">
+            <div id="srs-stats-bar" class="grid grid-cols-3 gap-3"></div>
+            <div class="flex flex-wrap gap-2.5">
+              <button onclick="AppSRS.startDueDrill(false)" class="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm shadow-sm">
+                ⚡ Start Due Speed Drill Now
+              </button>
+              <button onclick="AppSRS.startDueDrill(true)" class="px-4 py-3 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs">
+                Drill Entire Deck
+              </button>
+              <button onclick="AppUI.openSyncModal('settings')" class="px-4 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs">
+                ⚙ Anki Intervals
+              </button>
+            </div>
+            <div id="srs-cards-list" class="space-y-2.5"></div>
+          </div>
+
+          <!-- ==================== PANEL 5: MISTAKE NOTEBOOK ==================== -->
+          <div id="dash-panel-mistakes" class="hidden space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-2xl border border-slate-200">
+              <div class="flex flex-wrap gap-1.5 text-xs font-bold">
+                <button id="mfilt-all" onclick="AppUI.setMistakeFilter('all')" class="px-3 py-1.5 rounded-xl border bg-slate-900 text-white border-slate-900">All</button>
+                <button id="mfilt-starred" onclick="AppUI.setMistakeFilter('starred')" class="px-3 py-1.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">★ Starred</button>
+                <button id="mfilt-wrong" onclick="AppUI.setMistakeFilter('wrong')" class="px-3 py-1.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">Wrong</button>
+                <button id="mfilt-noted" onclick="AppUI.setMistakeFilter('noted')" class="px-3 py-1.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">📝 Noted</button>
+              </div>
+              <button onclick="AppUI.drillAllMistakes('tutor')" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">Reattempt Filtered</button>
+            </div>
+            <div id="mistake-notebook-list" class="space-y-2.5"></div>
+          </div>
+
+          <!-- ==================== PANEL 6: TRASH BIN ==================== -->
+          <div id="dash-panel-trash" class="hidden space-y-3">
+            <div class="text-xs text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-2xl">
+              <strong>Safe Recovery:</strong> Deleted folders, tests, attempts, and SRS cards stay here until you restore or permanently erase them. Syncing never deletes your other device's copy.
+            </div>
+            <div id="trash-bin-list" class="space-y-2.5"></div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- MOBILE BOTTOM NAVIGATION BAR (Android App Feel) -->
+      <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-6 text-[10px] font-semibold z-40 pb-safe">
+        <button id="nav-mob-setup" onclick="AppUI.switchDashTab('setup')" class="py-2 flex flex-col items-center gap-0.5 text-indigo-700 font-bold"><span class="text-base leading-none">🏠</span><span>Home</span></button>
+        <button id="nav-mob-bank" onclick="AppUI.switchDashTab('bank')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">📁</span><span>Folders</span></button>
+        <button id="nav-mob-history" onclick="AppUI.switchDashTab('history')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">📊</span><span>Scores</span></button>
+        <button id="nav-mob-srs" onclick="AppUI.switchDashTab('srs')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">🔁</span><span>SRS</span></button>
+        <button id="nav-mob-mistakes" onclick="AppUI.switchDashTab('mistakes')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">★</span><span>Mistakes</span></button>
+        <button id="nav-mob-trash" onclick="AppUI.switchDashTab('trash')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">🗑</span><span>Trash</span></button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- SYNC & SETTINGS MODAL (WI-FI DIRECT + GOOGLE DRIVE + BACKUP + AI)   -->
+  <!-- =================================================================== -->
+  <div id="sync-modal" class="hidden fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[92dvh]">
+      <div class="bg-gradient-to-r from-emerald-900 to-teal-800 text-white px-5 py-3.5 flex justify-between items-center flex-none">
+        <div>
+          <h2 class="font-bold text-sm sm:text-base">Sync, Backup &amp; Preferences</h2>
+          <p class="text-[11px] text-emerald-100">Merge-Only Safe Sync — Deleting on one device never wipes the other</p>
+        </div>
+        <button onclick="AppUI.closeSyncModal()" class="text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <div class="flex border-b bg-slate-50 text-xs font-bold flex-none">
+        <button id="sync-tab-wifi" onclick="AppUI.switchSyncTab('wifi')" class="flex-1 py-2.5 border-b-2 border-emerald-700 text-emerald-900 bg-white">📶 Wi-Fi Sync</button>
+        <button id="sync-tab-drive" onclick="AppUI.switchSyncTab('drive')" class="flex-1 py-2.5 border-b-2 border-transparent text-slate-600">☁ Google Drive</button>
+        <button id="sync-tab-settings" onclick="AppUI.switchSyncTab('settings')" class="flex-1 py-2.5 border-b-2 border-transparent text-slate-600">⚙ Backup &amp; AI</button>
+      </div>
+
+      <div id="sync-panel-wifi" class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 text-xs">
+        <div id="wifi-host-box" class="hidden p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl space-y-1.5">
+          <div class="font-bold text-emerald-900 text-sm">💻 Laptop Sync Server is LIVE</div>
+          <p class="text-emerald-800">Open the Android APK on the same Wi-Fi/hotspot and enter:</p>
+          <div class="grid grid-cols-2 gap-2 pt-1">
+            <div class="p-2 bg-white rounded-lg border">
+              <div class="text-[10px] text-slate-500 uppercase font-bold">Laptop Address</div>
+              <div id="wifi-host-url" class="font-mono font-bold text-blue-900 select-text text-xs">http://...</div>
+            </div>
+            <div class="p-2 bg-white rounded-lg border">
+              <div class="text-[10px] text-slate-500 uppercase font-bold">Sync PIN</div>
+              <div id="wifi-host-pin" class="font-mono font-extrabold text-emerald-700 select-text text-base">------</div>
+            </div>
+          </div>
+          <div id="wifi-host-alt-ips" class="text-[10px] text-emerald-800"></div>
+        </div>
+
+        <div id="wifi-client-box" class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <div class="font-bold text-slate-900">📱 Sync Phone with Windows Laptop (Zero Cloud Setup)</div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">Laptop Sync Address</label>
+            <input id="sync-lan-url-input" type="url" placeholder="http://192.168.1.5:47821" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs select-text">
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">6-Digit Sync PIN</label>
+            <input id="sync-lan-pin-input" type="text" placeholder="123456" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs select-text">
+          </div>
+          <div id="wifi-sync-status" class="hidden p-2.5 rounded-xl border text-xs"></div>
+          <button onclick="AppSync.syncWithLaptopOverWifi()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-sm">
+            🔄 Sync Now Over Wi-Fi
+          </button>
+        </div>
+      </div>
+
+      <div id="sync-panel-drive" class="hidden p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Dedicated Google Drive Folder Name</label>
+          <input id="drive-folder-input" type="text" value="NTA_CBT_Tests" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium">
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Google Apps Script Web App URL</label>
+          <input id="drive-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[11px] select-text">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+          <input id="drive-pin-input" type="password" placeholder="Optional Access PIN" class="px-3 py-2 border border-slate-300 rounded-xl text-xs">
+          <label class="flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
+            <input id="drive-autobackup-chk" type="checkbox" checked class="rounded"> Auto-backup after every test
+          </label>
+        </div>
+        <div id="drive-conn-status" class="hidden p-2.5 rounded-xl border text-xs"></div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="AppSync.saveAndTestDrive()" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl">Save &amp; Test</button>
+          <button onclick="AppSync.runFullDriveSync(false)" class="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">☁ Full Sync Now</button>
+          <a id="drive-open-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 bg-slate-100 border rounded-xl font-bold text-indigo-800">Open Folder</a>
+        </div>
+        <details class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+          <summary class="font-bold cursor-pointer">2-Minute Google Drive Setup (Copy Code.gs)</summary>
+          <p class="mt-1.5 text-slate-700">Open <strong>script.google.com</strong> → New project → paste the script → Deploy as Web App (Execute as: Me, Access: Anyone) → paste URL above.</p>
+          <button onclick="AppSync.copyAppsScriptCode()" class="mt-2 px-3 py-1.5 bg-slate-900 text-white rounded-lg font-bold text-[11px]">Copy Code.gs</button>
+        </details>
+      </div>
+
+      <div id="sync-panel-settings" class="hidden p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 text-xs">
+        <div class="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2">
+          <div class="font-bold text-indigo-950">💾 1-Tap Offline Full Backup / Restore</div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="AppSync.downloadFullBackup()" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg">Download Full Backup</button>
+            <label class="flex-1 py-2 bg-white border border-indigo-300 text-indigo-900 font-bold rounded-lg text-center cursor-pointer hover:bg-indigo-100">
+              Restore / Merge Backup
+              <input type="file" accept=".json" class="hidden" onchange="AppSync.restoreFullBackupFromFile(event)">
+            </label>
+          </div>
+        </div>
+
+        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <div class="font-bold text-slate-900">⚡ NEET Speed &amp; Anki SRS Deck Options</div>
+          <div class="flex items-center justify-between gap-2">
+            <label class="font-semibold text-slate-700">Target Time per Question (seconds)</label>
+            <input id="set-pace-target" type="number" min="15" max="180" value="60" class="w-20 px-2 py-1 border rounded-lg font-bold text-center">
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-200">
+            <div>
+              <label class="block text-[10px] font-bold text-red-700">Again (mins)</label>
+              <input id="set-srs-again-mins" type="number" min="1" max="1440" value="10" class="w-full px-2 py-1 border rounded-lg font-bold text-xs">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-amber-700">Hard (days)</label>
+              <input id="set-srs-hard-days" type="number" min="1" max="60" value="3" class="w-full px-2 py-1 border rounded-lg font-bold text-xs">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-emerald-700">Good (days)</label>
+              <input id="set-srs-good-days" type="number" min="1" max="90" value="7" class="w-full px-2 py-1 border rounded-lg font-bold text-xs">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-blue-700">Easy (days)</label>
+              <input id="set-srs-easy-days" type="number" min="1" max="180" value="15" class="w-full px-2 py-1 border rounded-lg font-bold text-xs">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-600">Ease Mult (x)</label>
+              <input id="set-srs-ease-mult" type="number" step="0.1" min="1.2" max="3.5" value="2.3" class="w-full px-2 py-1 border rounded-lg font-bold text-xs">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-600">Max Cap (days)</label>
+              <input id="set-srs-max-days" type="number" min="7" max="365" value="60" class="w-full px-2 py-1 border rounded-lg font-bold text-xs">
+            </div>
+          </div>
+          <label class="flex items-center gap-2 cursor-pointer pt-1"><input id="set-auto-srs-wrong" type="checkbox" checked> Auto-add Wrong answers to SRS Speed Deck</label>
+          <label class="flex items-center gap-2 cursor-pointer"><input id="set-auto-srs-slow" type="checkbox"> Also auto-add Slow answers (&gt; target time) to SRS</label>
+        </div>
+
+        <div class="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2">
+          <div class="font-bold text-indigo-950">🤖 Optional Embedded Gemini AI Key</div>
+          <p class="text-[11px] text-indigo-900">Leave blank to use 1-Tap "Copy for Gemini" free. Or paste a free key from <strong>aistudio.google.com</strong> for instant in-app AI explanations.</p>
+          <input id="set-gemini-key" type="password" placeholder="AIzaSy... (optional)" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs select-text">
+        </div>
+
+        <button onclick="AppUI.saveAppSettings()" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl">Save Preferences</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- SRS SPEED DRILL MODAL                                               -->
+  <!-- =================================================================== -->
+  <div id="srs-drill-modal" class="hidden fixed inset-0 z-[75] bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[94dvh]">
+      <div class="bg-rose-700 text-white px-4 py-3 flex items-center justify-between">
+        <div>
+          <div class="font-bold text-sm" id="srs-drill-progress">Card 1 / 1</div>
+          <div class="text-[11px] text-rose-100" id="srs-drill-meta">Physics</div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="srs-drill-stopwatch" class="font-mono font-bold px-2.5 py-1 rounded-lg text-xs bg-emerald-100 text-emerald-800">0s</span>
+          <button onclick="AppSRS.closeDrill()" class="text-xl leading-none px-1">&times;</button>
+        </div>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4 select-text">
+        <div id="srs-drill-qtext" class="text-sm sm:text-base font-medium text-slate-900 leading-relaxed"></div>
+        <div id="srs-drill-note" class="hidden p-2.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 font-medium"></div>
+        <div id="srs-drill-options" class="space-y-2"></div>
+
+        <div id="srs-drill-solution-box" class="hidden space-y-2 pt-3 border-t">
+          <div class="text-xs font-bold uppercase text-amber-800">Solution / Reflex Shortcut</div>
+          <div id="srs-drill-solution" class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs sm:text-sm text-amber-950"></div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="AppSRS.askAiCurrentCard('shortcut')" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[11px] font-bold">🤖 1-Line Shortcut (AI)</button>
+            <button onclick="AppSRS.askAiCurrentCard('explain')" class="px-2.5 py-1.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold">Why Wrong? / Copy</button>
+          </div>
+          <div id="srs-drill-ai-output" class="hidden p-3 bg-indigo-50 border border-indigo-200 rounded-xl"></div>
+        </div>
+      </div>
+
+      <div id="srs-drill-rating-bar" class="hidden p-3 bg-slate-50 border-t grid grid-cols-4 gap-1.5 flex-none">
+        <button id="srs-btn-again" onclick="AppSRS.rateCard('again')" class="py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs">Again</button>
+        <button id="srs-btn-hard" onclick="AppSRS.rateCard('hard')" class="py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs">Hard</button>
+        <button id="srs-btn-good" onclick="AppSRS.rateCard('good')" class="py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs">Good</button>
+        <button id="srs-btn-easy" onclick="AppSRS.rateCard('easy')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs">Easy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- AUTHENTIC NTA EXAM SHELL (ORIGINAL LAYOUT 100% PRESERVED)           -->
+  <!-- =================================================================== -->
+  <div id="exam-shell" class="flex-1 flex flex-col overflow-hidden">
+    <header class="bg-white border-b border-gray-300 shadow-sm flex-none">
+      <div class="max-w-7xl mx-auto px-2 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-1 sm:gap-2">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div class="w-8 h-8 sm:w-9 sm:h-9 bg-gray-200 rounded border border-gray-300 flex items-center justify-center text-sm flex-none">👤</div>
+          <div class="leading-tight text-[11px] sm:text-xs truncate">
+            <div class="truncate"><span class="text-gray-500 font-semibold">Candidate:</span> <span id="header-candidate-name" class="font-bold text-gray-900"></span></div>
+            <div class="truncate"><span class="text-gray-500 font-semibold">Test:</span> <span id="header-test-title" class="font-bold text-blue-800">Mock Test</span></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 sm:gap-3 flex-none">
+          <div class="flex items-center gap-1 bg-gray-50 border border-gray-300 px-2 py-1 rounded">
+            <span class="text-[10px] text-gray-500 uppercase font-bold hidden md:inline">Time:</span>
+            <span id="timer-display" class="bg-cyan-600 text-white font-mono font-bold px-1.5 py-0.5 rounded text-xs sm:text-sm tracking-wider shadow-inner">00:00</span>
+          </div>
+          <button onclick="AppExam.togglePause()" class="px-2 py-1 text-xs font-semibold border border-gray-400 bg-white hover:bg-gray-100 rounded text-gray-700 flex items-center gap-1">
+            <span id="pause-icon">⏸</span>
+          </button>
+          <button onclick="AppExam.toggleMobilePalette()" class="lg:hidden px-2 py-1 text-xs font-semibold bg-blue-700 text-white rounded flex items-center gap-1">
+            <span>Palette</span>
+            <span id="mobile-badge" class="bg-white text-blue-900 text-[10px] px-1 rounded-full font-bold">1</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden relative">
+      <section class="flex-1 flex flex-col bg-white overflow-hidden border-r border-gray-300">
+        <div class="bg-gray-100 border-b border-gray-300 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-1.5 flex-none text-xs">
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-gray-900">Q.No:</span>
+            <span id="q-number-badge" class="bg-blue-900 text-white font-bold px-2 py-0.5 rounded">1</span>
+            <button id="btn-in-test-star" onclick="AppExam.toggleInTestStar()" title="Star for Mistake Notebook (S)" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-gray-600 border border-gray-300">☆ Star</button>
+            <button id="btn-in-test-note" onclick="AppExam.toggleInTestNoteDrawer()" title="Add In-Test Comment (N)" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-gray-600 border border-gray-300">📝 Note</button>
+            <button id="btn-in-test-srs" onclick="AppExam.toggleInTestSrs()" title="Queue for Spaced Repetition" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-gray-600 border border-gray-300">🔁 SRS</button>
+          </div>
+          <div class="text-[11px] text-gray-600 flex items-center gap-2">
+            <span class="hidden sm:inline">Marks: <strong class="text-green-700">+4.0</strong> / <strong class="text-red-600">-1.0</strong></span>
+            <span>Spent: <strong id="q-timer-badge" class="text-gray-800 font-mono bg-white px-1.5 border rounded">00:00</strong></span>
+          </div>
+        </div>
+
+        <div id="in-test-note-drawer" class="hidden bg-blue-50/90 border-b border-blue-200 px-3 py-2 flex-none space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1 text-[10px] font-bold">
+              <span class="text-blue-900 mr-1">Quick tags:</span>
+              <button onclick="AppExam.appendQuickTag('Guess')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Guess</button>
+              <button onclick="AppExam.appendQuickTag('Doubt')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Doubt</button>
+              <button onclick="AppExam.appendQuickTag('Lengthy')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Lengthy</button>
+              <button onclick="AppExam.appendQuickTag('Formula Forgot')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Formula</button>
+            </div>
+            <button onclick="AppExam.toggleInTestNoteDrawer()" class="text-xs font-bold text-blue-900">Done</button>
+          </div>
+          <input id="in-test-note-input" oninput="AppExam.saveInTestNote()" type="text" placeholder="Write a quick comment on this question (saved automatically for Review)..." class="w-full px-2.5 py-1.5 bg-white border border-blue-300 rounded text-xs select-text focus:outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-3.5 sm:p-6 text-sm sm:text-base select-text" id="q-area">
+          <div id="question-text" class="text-gray-900 leading-relaxed font-medium mb-5"></div>
+          <div id="options-container" class="space-y-2.5 max-w-3xl"></div>
+
+          <div id="tutor-mode-bar" class="hidden mt-4 max-w-3xl">
+            <button onclick="AppExam.checkTutorNow()" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold text-xs shadow">Check Answer Instantly</button>
+            <div id="tutor-solution-box" class="hidden mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs sm:text-sm text-amber-950"></div>
+          </div>
+        </div>
+
+        <div class="bg-gray-50 border-t border-gray-300 p-1.5 sm:p-2.5 flex-none flex flex-col gap-1.5 shadow-md">
+          <div class="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap sm:gap-2">
+            <button onclick="AppExam.handleAction('saveNext')" class="py-2 px-1 sm:px-3 bg-[#5cb85c] hover:bg-[#4cae4c] text-white font-bold text-[10px] sm:text-xs uppercase rounded text-center leading-tight shadow border border-[#4cae4c]">Save &amp; Next</button>
+            <button onclick="AppExam.handleAction('clear')" class="py-2 px-1 sm:px-3 bg-white hover:bg-gray-100 text-gray-700 font-bold text-[10px] sm:text-xs uppercase rounded border border-gray-300 text-center leading-tight shadow-sm">Clear</button>
+            <button onclick="AppExam.handleAction('saveMark')" class="py-2 px-1 sm:px-3 bg-[#f0ad4e] hover:bg-[#eea236] text-white font-bold text-[10px] sm:text-xs uppercase rounded text-center leading-tight shadow border border-[#eea236]">Save &amp; Mark</button>
+            <button onclick="AppExam.handleAction('markNext')" class="py-2 px-1 sm:px-3 bg-[#337ab7] hover:bg-[#286090] text-white font-bold text-[10px] sm:text-xs uppercase rounded text-center leading-tight shadow border border-[#286090]">Mark &amp; Next</button>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <div class="flex items-center gap-1.5">
+              <button id="btn-back" onclick="AppExam.navigateQuestion(-1)" class="px-3 py-1.5 bg-white hover:bg-gray-100 text-gray-700 font-bold text-xs rounded border border-gray-300 disabled:opacity-40 shadow-sm">&lt;&lt; BACK</button>
+              <button id="btn-next" onclick="AppExam.navigateQuestion(1)" class="px-3 py-1.5 bg-white hover:bg-gray-100 text-gray-700 font-bold text-xs rounded border border-gray-300 disabled:opacity-40 shadow-sm">NEXT &gt;&gt;</button>
+            </div>
+            <button onclick="AppExam.openSubmitModal()" class="px-5 sm:px-6 py-1.5 bg-[#5cb85c] hover:bg-[#4cae4c] text-white font-bold text-xs sm:text-sm uppercase rounded shadow border border-[#4cae4c]">SUBMIT</button>
+          </div>
+        </div>
+      </section>
+
+      <aside id="palette-sidebar" class="fixed inset-y-0 right-0 z-40 w-72 sm:w-80 bg-white border-l transform translate-x-full lg:translate-x-0 transition-transform lg:static flex flex-col shadow-2xl lg:shadow-none flex-none">
+        <div class="lg:hidden bg-blue-900 text-white p-2.5 flex justify-between items-center">
+          <span class="font-bold text-sm">Question Palette</span>
+          <button onclick="AppExam.toggleMobilePalette()" class="text-xl leading-none">&times;</button>
+        </div>
+        <div class="p-2 border-b bg-gray-50 text-[10px] grid grid-cols-2 gap-1.5">
+          <div class="flex items-center gap-1"><div id="stat-not-visited" class="w-5 h-5 nta-not-visited flex items-center justify-center font-bold text-[11px]">0</div> Not Visited</div>
+          <div class="flex items-center gap-1"><div id="stat-not-answered" class="w-5 h-5 nta-not-answered flex items-center justify-center font-bold text-[11px]">0</div> Not Answered</div>
+          <div class="flex items-center gap-1"><div id="stat-answered" class="w-5 h-5 nta-answered flex items-center justify-center font-bold text-[11px]">0</div> Answered</div>
+          <div class="flex items-center gap-1"><div id="stat-marked" class="w-5 h-5 nta-marked flex items-center justify-center font-bold text-[11px]">0</div> Marked</div>
+          <div class="flex items-center gap-1 col-span-2 mt-0.5"><div id="stat-marked-answered" class="w-5 h-5 nta-marked-answered flex items-center justify-center font-bold text-[11px]">0</div> Ans &amp; Marked (evaluated)</div>
+        </div>
+        <div class="bg-blue-800 text-white px-3 py-1.5 text-xs font-bold flex justify-between gap-2">
+          <span id="pal-section-name" class="truncate">SECTION: Physics</span>
+          <span id="pal-total" class="bg-blue-900 px-1.5 rounded flex-none">0 MCQs</span>
+        </div>
+        <div class="flex-1 overflow-y-auto p-2.5 bg-blue-50/20">
+          <div id="palette-grid" class="grid grid-cols-5 gap-1.5"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- PAUSE MODAL -->
+  <div id="pause-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center border border-slate-200">
+      <div class="w-14 h-14 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl font-bold">⏸</div>
+      <h2 class="text-lg font-bold text-slate-800 mb-1">Test Paused</h2>
+      <p class="text-xs text-slate-600 mb-4">Your timer is stopped. Click below to resume.</p>
+      <button onclick="AppExam.togglePause()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow text-sm">Resume Test</button>
+    </div>
+  </div>
+
+  <!-- SUBMIT MODAL -->
+  <div id="submit-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full overflow-hidden border">
+      <div class="bg-blue-900 text-white p-3.5 font-bold text-base flex justify-between items-center">
+        <span>Confirm Submission</span>
+        <button onclick="AppExam.closeSubmitModal()" class="text-xl">&times;</button>
+      </div>
+      <div class="p-5">
+        <div class="grid grid-cols-2 gap-2 text-xs mb-4">
+          <div class="p-2 bg-gray-100 rounded-lg border">Total: <span id="modal-total" class="font-bold text-sm">0</span></div>
+          <div class="p-2 bg-green-50 rounded-lg border text-green-800">Answered: <span id="modal-ans" class="font-bold text-sm">0</span></div>
+          <div class="p-2 bg-red-50 rounded-lg border text-red-800">Not Ans: <span id="modal-notans" class="font-bold text-sm">0</span></div>
+          <div class="p-2 bg-purple-50 rounded-lg border text-purple-800">Marked: <span id="modal-marked" class="font-bold text-sm">0</span></div>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button onclick="AppExam.closeSubmitModal()" class="px-3.5 py-2 border rounded-lg text-xs font-semibold">Cancel</button>
+          <button onclick="AppExam.finalSubmit()" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold text-xs shadow">Submit Test</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- RESULTS / SCORECARD SCREEN                                          -->
+  <!-- =================================================================== -->
+  <div id="results-screen" class="hidden fixed inset-0 z-50 bg-slate-100 overflow-y-auto p-3 sm:p-6">
+    <div class="max-w-4xl mx-auto space-y-4">
+      <div class="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-900 text-white p-4 sm:p-5 rounded-2xl shadow-xl flex flex-wrap justify-between items-center gap-3 print-hide">
+        <div>
+          <h1 class="text-lg sm:text-2xl font-extrabold" id="res-title">Examination Scorecard</h1>
+          <p class="text-blue-200 text-xs mt-1" id="res-timestamp"></p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button onclick="AppExam.openInteractiveReview('all')" class="px-3 py-1.5 bg-purple-500 hover:bg-purple-400 text-white rounded-lg font-bold text-xs shadow">Interactive Review</button>
+          <button onclick="AppAI.copyScorecardForGemini(AppExam.getLastAttempt())" class="px-3 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg font-bold text-xs shadow">🤖 Copy for Gemini</button>
+          <button onclick="AppSync.uploadSingleResultToDrive(AppExam.getLastAttempt()?.id)" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-white rounded-lg font-bold text-xs shadow">☁ Save to Drive</button>
+          <button onclick="AppExam.printScorecard(false)" class="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-blue-900 rounded-lg font-bold text-xs">PDF (All)</button>
+          <button onclick="AppExam.printScorecard(true)" class="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg font-bold text-xs">PDF (Wrong+★)</button>
+          <button onclick="AppUI.returnToDashboard('bank')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-xs">Dashboard</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+        <div class="bg-white p-3.5 rounded-2xl shadow-xs text-center border border-slate-200">
+          <span class="text-[11px] font-bold text-slate-500 uppercase">Score</span>
+          <div id="r-score" class="text-2xl sm:text-3xl font-extrabold text-indigo-900 mt-0.5">0</div>
+          <span class="text-[10px] text-slate-500" id="r-max-score">out of 0</span>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl shadow-xs text-center border border-emerald-200">
+          <span class="text-[11px] font-bold text-emerald-700 uppercase">Correct</span>
+          <div id="r-correct" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl shadow-xs text-center border border-red-200">
+          <span class="text-[11px] font-bold text-red-700 uppercase">Incorrect</span>
+          <div id="r-wrong" class="text-2xl sm:text-3xl font-extrabold text-red-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl shadow-xs text-center border border-slate-200">
+          <span class="text-[11px] font-bold text-slate-500 uppercase">Unattempted</span>
+          <div id="r-unattempted" class="text-2xl sm:text-3xl font-extrabold text-slate-600 mt-0.5">0</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-2xl shadow-xs text-center border border-indigo-200 col-span-2 md:col-span-1">
+          <span class="text-[11px] font-bold text-indigo-700 uppercase">Accuracy</span>
+          <div id="r-acc" class="text-2xl sm:text-3xl font-extrabold text-indigo-700 mt-0.5">0%</div>
+          <span id="r-total-time" class="text-[10px] text-slate-500 font-mono">00m 00s</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
+        <div class="bg-red-50 border border-red-200 rounded-2xl p-3">
+          <div class="text-[10px] font-bold text-red-700 uppercase">Negative Marks Lost</div>
+          <div id="r-neg-loss" class="text-base font-extrabold text-red-800">-0</div>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
+          <div class="text-[10px] font-bold text-emerald-700 uppercase">Score If Guesses Skipped</div>
+          <div id="r-if-skipped" class="text-base font-extrabold text-emerald-900">0</div>
+        </div>
+        <div class="bg-blue-50 border border-blue-200 rounded-2xl p-3">
+          <div class="text-[10px] font-bold text-blue-700 uppercase">Avg Speed (Cor / Wrg)</div>
+          <div id="r-avg-times" class="text-sm font-extrabold text-blue-900">0s / 0s</div>
+        </div>
+        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3">
+          <div class="text-[10px] font-bold text-amber-800 uppercase">Time Wasters</div>
+          <div id="r-time-wasters" class="text-sm font-extrabold text-amber-900">0 Qs</div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-indigo-200 p-4 shadow-xs print-hide space-y-2.5">
+        <div class="font-extrabold text-xs sm:text-sm text-indigo-950">🎯 Smart Reattempt — Drill Only Specific Questions:</div>
+        <div class="flex flex-wrap gap-2 text-xs font-bold">
+          <button onclick="AppExam.launchSmartReattempt('wrong', 'exam')" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl">Wrong Only (<span id="reatt-cnt-wrong">0</span>)</button>
+          <button onclick="AppExam.launchSmartReattempt('marked', 'exam')" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl">Marked Only (<span id="reatt-cnt-marked">0</span>)</button>
+          <button onclick="AppExam.launchSmartReattempt('skipped', 'exam')" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-xl">Skipped Only (<span id="reatt-cnt-skipped">0</span>)</button>
+          <button onclick="AppExam.launchSmartReattempt('starred', 'tutor')" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl">★ Starred Tutor (<span id="reatt-cnt-starred">0</span>)</button>
+          <button onclick="AppExam.launchSmartReattempt('wrong_skipped', 'exam')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl">Wrong + Skipped</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 sm:p-5">
+        <h2 class="text-base font-extrabold mb-3 border-b pb-2">Detailed Question Analysis &amp; Solutions</h2>
+        <div id="sol-container" class="space-y-3.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- INTERACTIVE REVIEW SCREEN                                           -->
+  <!-- =================================================================== -->
+  <div id="interactive-review-screen" class="hidden fixed inset-0 z-50 bg-white flex flex-col">
+    <div class="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 flex justify-between items-center shadow-xs">
+      <button onclick="AppExam.closeInteractiveReview()" class="text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900">&lt; Scorecard</button>
+      <div class="font-extrabold text-slate-900 text-sm sm:text-base">Interactive Review</div>
+      <div class="flex gap-1.5">
+        <button id="rev-star-btn" onclick="AppExam.toggleReviewStar()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border">☆ Star</button>
+        <button id="rev-srs-btn" onclick="AppExam.toggleReviewSrs()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border">🔁 Add to SRS</button>
+      </div>
+    </div>
+
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <div class="flex-1 flex flex-col bg-white overflow-hidden">
+        <div class="flex-1 p-4 sm:p-6 overflow-y-auto select-text">
+          <div class="max-w-4xl mx-auto">
+            <div class="flex items-center gap-2 mb-3">
+              <span id="rev-q-num-badge" class="bg-slate-800 text-white font-bold px-2.5 py-0.5 rounded-lg text-sm">1</span>
+              <span class="text-xs font-bold text-amber-500">REVIEW MODE</span>
+            </div>
+
+            <div id="rev-q-text" class="text-sm sm:text-base font-medium text-slate-900 mb-5 leading-relaxed"></div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x text-xs sm:text-sm mb-5">
+              <div class="px-4 py-2 flex justify-between sm:justify-start gap-3"><span class="text-slate-500">Status</span><span id="rev-q-status" class="font-bold"></span></div>
+              <div class="px-4 py-2 flex justify-between sm:justify-start gap-3"><span class="text-slate-500">Time</span><span id="rev-q-time" class="font-bold text-slate-900"></span></div>
+              <div class="px-4 py-2 bg-slate-100 flex justify-between sm:justify-start gap-3 rounded-b-xl sm:rounded-b-none sm:rounded-r-xl"><span class="text-slate-600">Correct:</span><span id="rev-q-correct" class="font-bold text-slate-900"></span></div>
+            </div>
+
+            <div id="rev-q-options" class="space-y-2.5"></div>
+
+            <div class="mt-5 p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1.5">
+              <label class="text-xs font-bold text-blue-900">📝 Personal Mistake Note</label>
+              <div class="flex gap-2">
+                <input id="rev-note-input" type="text" placeholder="Add or edit your takeaway note for this question..." class="flex-1 px-3 py-1.5 bg-white border border-blue-300 rounded-lg text-xs">
+                <button onclick="AppExam.saveReviewNote()" class="px-3.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold">Save</button>
+              </div>
+            </div>
+
+            <div class="mt-5 pt-4 border-t border-dashed space-y-2.5">
+              <h3 class="text-xs font-bold text-slate-500 uppercase">Solution / Explanation</h3>
+              <div id="rev-q-solution" class="bg-amber-50 border border-amber-200 p-3.5 rounded-xl text-xs sm:text-sm text-amber-950"></div>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <button onclick="AppExam.reviewAiAction('copy')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold">📋 Copy for Gemini</button>
+                <button onclick="AppExam.reviewAiAction('explain')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold">🤖 Why Wrong? (AI)</button>
+                <button onclick="AppExam.reviewAiAction('shortcut')" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold">⚡ 1-Line Shortcut</button>
+                <button onclick="AppExam.reviewAiAction('similar')" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold">➕ 2 Similar Qs</button>
+              </div>
+              <div id="rev-ai-output" class="hidden p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3 border-t bg-slate-50 flex justify-between flex-none">
+          <div class="max-w-4xl w-full mx-auto flex justify-between gap-2">
+            <button id="rev-btn-prev" onclick="AppExam.reviewPrev()" class="px-4 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-sm rounded-lg border disabled:opacity-50">Previous</button>
+            <button id="rev-btn-next" onclick="AppExam.reviewNext()" class="px-6 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-lg shadow disabled:opacity-50">Next</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="w-full lg:w-80 h-44 lg:h-auto bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col flex-none">
+        <div class="flex text-[10px] font-bold text-center border-b bg-slate-50">
+          <div onclick="AppExam.setReviewFilter('all')" id="tab-all" class="flex-1 py-2 cursor-pointer border-b-2 border-transparent"><div>All</div><span id="rev-cnt-all" class="bg-slate-700 text-white px-1.5 rounded-full">0</span></div>
+          <div onclick="AppExam.setReviewFilter('correct')" id="tab-correct" class="flex-1 py-2 cursor-pointer border-b-2 border-transparent text-emerald-700"><div>Cor</div><span id="rev-cnt-correct" class="bg-emerald-600 text-white px-1.5 rounded-full">0</span></div>
+          <div onclick="AppExam.setReviewFilter('incorrect')" id="tab-incorrect" class="flex-1 py-2 cursor-pointer border-b-2 border-transparent text-red-700"><div>Wrg</div><span id="rev-cnt-incorrect" class="bg-red-600 text-white px-1.5 rounded-full">0</span></div>
+          <div onclick="AppExam.setReviewFilter('skipped')" id="tab-skipped" class="flex-1 py-2 cursor-pointer border-b-2 border-transparent text-slate-500"><div>Skip</div><span id="rev-cnt-skipped" class="bg-slate-500 text-white px-1.5 rounded-full">0</span></div>
+          <div onclick="AppExam.setReviewFilter('starred')" id="tab-starred" class="flex-1 py-2 cursor-pointer border-b-2 border-transparent text-amber-700"><div>★</div><span id="rev-cnt-starred" class="bg-amber-500 text-white px-1.5 rounded-full">0</span></div>
+        </div>
+        <div class="p-2 lg:p-3 flex-1 overflow-y-auto bg-slate-50/50">
+          <div id="rev-grid" class="grid grid-cols-6 sm:grid-cols-8 lg:grid-cols-5 gap-1.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODULAR APP SCRIPTS -->
+  <script src="./js/db.js"></script>
+  <script src="./js/ai.js"></script>
+  <script src="./js/srs.js"></script>
+  <script src="./js/sync.js"></script>
+  <script src="./js/exam.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

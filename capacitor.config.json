@@ -1,0 +1,15 @@
+{
+  "appId": "com.ntacbt.air1portal",
+  "appName": "NTA CBT Portal AIR 1",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

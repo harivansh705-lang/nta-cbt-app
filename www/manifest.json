@@ -1,0 +1,13 @@
+{
+  "name": "NTA CBT Portal AIR 1",
+  "short_name": "NTA CBT",
+  "description": "Authentic NTA CBT Mock Test Portal with Folders, Smart Reattempt, SRS Speed-Builder, Wi-Fi & Google Drive Sync, and Gemini AI.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

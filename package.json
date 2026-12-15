@@ -1,0 +1,48 @@
+{
+  "name": "nta-cbt-air1-app",
+  "version": "3.0.0",
+  "description": "NTA CBT Portal AIR 1 Edition for Android (APK) & Windows (EXE) with Folders, Smart Reattempt, SRS Speed-Builder, Wi-Fi Direct Sync, Google Drive Sync, and Gemini AI",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis portable",
+    "android:init": "npx cap add android && npx cap sync android",
+    "android:sync": "npx cap sync android",
+    "android:open": "npx cap open android"
+  },
+  "build": {
+    "appId": "com.ntacbt.air1portal",
+    "productName": "NTA CBT Portal AIR 1",
+    "directories": {
+      "output": "dist-win"
+    },
+    "files": [
+      "www/**/*",
+      "electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
