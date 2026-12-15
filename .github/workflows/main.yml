@@ -29,8 +29,9 @@ jobs:
           if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
             sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
           fi
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
           for dir in android/app/src/main/res/mipmap-*; do
-            if [ -d "$dir" ]; then
+            if [ -d "$dir" ] && [ -f "assets/icon.png" ]; then
               cp assets/icon.png "$dir/ic_launcher.png" || true
               cp assets/icon.png "$dir/ic_launcher_round.png" || true
             fi
@@ -56,7 +57,7 @@ jobs:
         run: |
           if [ -f "nta-cbt-air1/package.json" ]; then cd nta-cbt-air1; fi
           npm install
-          npm run build:win
+          npx electron-builder --win nsis portable --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: NTA-CBT-AIR1-Windows-EXE
