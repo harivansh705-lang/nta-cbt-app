@@ -7,11 +7,17 @@ window.AppExam = (() => {
   let QUESTIONS_DATA = [];
   let ACTIVE_META = {
     id: null,
+    sourceTestId: null,
     folderId: 'fld_physics',
+    subjectId: 'fld_physics',
+    chapterId: null,
+    classLevel: null,
     title: 'Custom Mock Test',
     subject: 'Physics',
     duration: 90,
-    mode: 'exam' // 'exam' | 'tutor'
+    mode: 'test', // 'test' | 'practice' (legacy 'exam'/'tutor' accepted)
+    attemptName: '',
+    filterLabel: 'All Questions'
   };
   let LAST_ATTEMPT = null;
   let timerInterval = null;
@@ -37,16 +43,64 @@ window.AppExam = (() => {
   let currentReviewFilter = 'all';
   let currentReviewQIdx = 0;
 
-  function normalizeQuestions(arr) {
-    return (arr || []).map((q, i) => ({
-      id: i + 1,
-      text: q.q || q.text || 'Untitled Question',
-      image: q.image || null,
-      svg: q.svg || null,
-      options: Array.isArray(q.options) ? q.options : [],
-      correct: typeof q.correct === 'number' ? q.correct : 0,
-      solution: q.explanation || q.solution || 'No explanation provided.'
-    }));
+  function normalizeMode(m) {
+    if (m === 'practice' || m === 'tutor') return 'practice';
+    return 'test';
+  }
+
+  function normalizeQuestions(arr, sourceCtx = null) {
+    const ctx = sourceCtx || {};
+    return (arr || []).map((q, i) => {
+      const text = q.q || q.text || 'Untitled Question';
+      const existingMeta = q._meta || {};
+      const srcTestId = existingMeta.sourceTestId || ctx.sourceTestId || ctx.id || 'custom';
+      const srcQIdx = existingMeta.sourceQIndex !== undefined ? existingMeta.sourceQIndex : i;
+      const qKey = existingMeta.qKey || (window.AppDB && AppDB.makeQuestionKey
+        ? AppDB.makeQuestionKey(srcTestId, srcQIdx, text)
+        : `qk_${srcTestId}_${srcQIdx}`);
+      return {
+        id: i + 1,
+        text,
+        image: q.image || null,
+        svg: q.svg || null,
+        options: Array.isArray(q.options) ? q.options : [],
+        correct: typeof q.correct === 'number' ? q.correct : 0,
+        solution: q.explanation || q.solution || 'No explanation provided.',
+        _meta: {
+          qKey,
+          sourceTestId: srcTestId,
+          sourceQIndex: srcQIdx,
+          sourceTitle: existingMeta.sourceTitle || ctx.title || 'Mock Test',
+          subjectId: existingMeta.subjectId || ctx.subjectId || null,
+          chapterId: existingMeta.chapterId || ctx.chapterId || null,
+          classLevel: existingMeta.classLevel !== undefined ? existingMeta.classLevel : (ctx.classLevel ?? null)
+        }
+      };
+    });
+  }
+
+  function getQuestionTagPayload(q, fallbackIdx = 0) {
+    const m = (q && q._meta) || {};
+    const testId = m.sourceTestId || ACTIVE_META.sourceTestId || ACTIVE_META.id || 'custom';
+    const sourceQIndex = m.sourceQIndex !== undefined ? m.sourceQIndex : fallbackIdx;
+    const qKey = m.qKey || AppDB.makeQuestionKey(testId, sourceQIndex, q && q.text);
+    return {
+      qKey,
+      testId,
+      sourceQIndex,
+      sourceTitle: m.sourceTitle || ACTIVE_META.title || 'Mock Test',
+      subjectId: m.subjectId || ACTIVE_META.subjectId || null,
+      chapterId: m.chapterId || ACTIVE_META.chapterId || null,
+      classLevel: m.classLevel !== undefined ? m.classLevel : (ACTIVE_META.classLevel ?? null),
+      questionSnapshot: q ? {
+        text: q.text,
+        options: q.options,
+        correct: q.correct,
+        solution: q.solution,
+        image: q.image || null,
+        svg: q.svg || null
+      } : null
+    };
   }
 
   function shuffleArray(arr) {
@@ -59,11 +113,13 @@ window.AppExam = (() => {
   }
 
   function setLoadedQuestions(questions, meta = {}) {
-    QUESTIONS_DATA = normalizeQuestions(questions);
     ACTIVE_META = {
       ...ACTIVE_META,
-      ...meta
+      ...meta,
+      sourceTestId: meta.sourceTestId || meta.id || ACTIVE_META.sourceTestId,
+      mode: normalizeMode(meta.mode || ACTIVE_META.mode)
     };
+    QUESTIONS_DATA = normalizeQuestions(questions, ACTIVE_META);
     updateSetupSummary();
   }
 
@@ -88,14 +144,49 @@ window.AppExam = (() => {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      if (parsed && !parsed.isFinished && parsed.remTime > 0 && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+      if (parsed && !parsed.isFinished && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
         document.getElementById('resume-banner').classList.remove('hidden');
       }
     } catch (e) {}
   }
 
   function startTest({ questions = null, meta = null, shuffle = false, mode = null } = {}) {
-    if (questions) QUESTIONS_DATA = normalizeQuestions(questions);
+    const candInput = document.getElementById('candidate-name-input');
+    const titleInput = document.getElementById('test-title-input');
+    const subjInput = document.getElementById('test-subject-input');
+    const folderInput = document.getElementById('test-folder-select');
+    const timerInput = document.getElementById('test-timer-input');
+    const modeSelect = document.getElementById('test-mode-select');
+
+    const finalMeta = meta ? {
+      ...ACTIVE_META,
+      ...meta,
+      sourceTestId: meta.sourceTestId || meta.id || ACTIVE_META.sourceTestId,
+      attemptName: meta.attemptName || '',
+      filterLabel: meta.filterLabel || 'All Questions'
+    } : {
+      id: ACTIVE_META.id || ('test_' + Date.now()),
+      sourceTestId: ACTIVE_META.id || ('test_' + Date.now()),
+      folderId: folderInput ? folderInput.value : ACTIVE_META.folderId,
+      subjectId: ACTIVE_META.subjectId || null,
+      chapterId: ACTIVE_META.chapterId || (folderInput ? folderInput.value : null),
+      classLevel: ACTIVE_META.classLevel ?? null,
+      title: (titleInput && titleInput.value.trim()) || ACTIVE_META.title || 'Mock Test',
+      subject: (subjInput && subjInput.value.trim()) || ACTIVE_META.subject || 'Physics',
+      duration: parseInt((timerInput && timerInput.value) || ACTIVE_META.duration, 10) || 90,
+      mode: mode || (modeSelect ? modeSelect.value : 'test'),
+      attemptName: '',
+      filterLabel: 'All Questions'
+    };
+    if (mode) finalMeta.mode = mode;
+    finalMeta.mode = normalizeMode(finalMeta.mode);
+    ACTIVE_META = finalMeta;
+
+    if (questions) {
+      QUESTIONS_DATA = normalizeQuestions(questions, finalMeta);
+    } else if (QUESTIONS_DATA.length > 0) {
+      QUESTIONS_DATA = normalizeQuestions(QUESTIONS_DATA, finalMeta);
+    }
     if (QUESTIONS_DATA.length === 0) {
       return window.showToast('Load a test (or click "Load 3-Q Demo") first!', 'warn');
     }
@@ -105,24 +196,6 @@ window.AppExam = (() => {
     }
 
     const cfg = AppDB.getSettings();
-    const candInput = document.getElementById('candidate-name-input');
-    const titleInput = document.getElementById('test-title-input');
-    const subjInput = document.getElementById('test-subject-input');
-    const folderInput = document.getElementById('test-folder-select');
-    const timerInput = document.getElementById('test-timer-input');
-    const modeSelect = document.getElementById('test-mode-select');
-
-    const finalMeta = meta ? { ...ACTIVE_META, ...meta } : {
-      id: ACTIVE_META.id || ('test_' + Date.now()),
-      folderId: folderInput ? folderInput.value : ACTIVE_META.folderId,
-      title: (titleInput && titleInput.value.trim()) || ACTIVE_META.title || 'Mock Test',
-      subject: (subjInput && subjInput.value.trim()) || ACTIVE_META.subject || 'Physics',
-      duration: parseInt((timerInput && timerInput.value) || ACTIVE_META.duration, 10) || 90,
-      mode: mode || (modeSelect ? modeSelect.value : 'exam')
-    };
-    if (mode) finalMeta.mode = mode;
-    ACTIVE_META = finalMeta;
-
     const candidate = (candInput && candInput.value.trim()) || cfg.candidateName || 'CANDIDATE 101';
     AppDB.saveSettings({ candidateName: candidate });
 
@@ -190,11 +263,20 @@ window.AppExam = (() => {
     document.getElementById('results-screen').classList.add('hidden');
     document.getElementById('interactive-review-screen').classList.add('hidden');
 
+    const isPractice = normalizeMode(ACTIVE_META.mode) === 'practice';
     document.getElementById('header-candidate-name').innerText = state.candidate;
-    const modeTag = ACTIVE_META.mode === 'tutor' ? ' [TUTOR]' : '';
+    const modeTag = isPractice ? ' [PRACTICE]' : '';
     document.getElementById('header-test-title').innerText = `${ACTIVE_META.subject} — ${ACTIVE_META.title}${modeTag}`;
     document.getElementById('pal-section-name').innerText = `SECTION: ${ACTIVE_META.subject}`;
     document.getElementById('pal-total').innerText = QUESTIONS_DATA.length + ' MCQs';
+
+    const submitBtn = document.getElementById('btn-exam-submit');
+    if (submitBtn) {
+      submitBtn.innerText = isPractice ? 'FINISH PRACTICE' : 'SUBMIT';
+      submitBtn.className = isPractice
+        ? 'px-4 sm:px-5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-sm uppercase rounded shadow border border-indigo-700'
+        : 'px-5 sm:px-6 py-1.5 bg-[#5cb85c] hover:bg-[#4cae4c] text-white font-bold text-xs sm:text-sm uppercase rounded shadow border border-[#4cae4c]';
+    }
 
     initPalette();
     loadQ(state.cur);
@@ -203,12 +285,15 @@ window.AppExam = (() => {
 
   function startTimer() {
     if (timerInterval) clearInterval(timerInterval);
+    const isPractice = normalizeMode(ACTIVE_META.mode) === 'practice';
     timerInterval = setInterval(() => {
       if (state.isPaused || state.isFinished) return;
-      state.remTime--;
+      if (!isPractice) {
+        state.remTime--;
+      }
       state.timeSpent[state.cur] = (state.timeSpent[state.cur] || 0) + 1;
       updateTimeUI();
-      if (state.remTime <= 0) {
+      if (!isPractice && state.remTime <= 0) {
         state.remTime = 0;
         finalSubmit();
       } else {
@@ -218,9 +303,18 @@ window.AppExam = (() => {
   }
 
   function updateTimeUI() {
-    let m = Math.floor(state.remTime / 60).toString().padStart(2, '0');
-    let s = (state.remTime % 60).toString().padStart(2, '0');
-    document.getElementById('timer-display').innerText = `${m}:${s}`;
+    const isPractice = normalizeMode(ACTIVE_META.mode) === 'practice';
+    const timerEl = document.getElementById('timer-display');
+    if (isPractice) {
+      const totalElapsed = Object.values(state.timeSpent || {}).reduce((a, b) => a + (b || 0), 0);
+      const pm = Math.floor(totalElapsed / 60).toString().padStart(2, '0');
+      const ps = (totalElapsed % 60).toString().padStart(2, '0');
+      timerEl.innerText = `${pm}:${ps}`;
+    } else {
+      let m = Math.floor(state.remTime / 60).toString().padStart(2, '0');
+      let s = (state.remTime % 60).toString().padStart(2, '0');
+      timerEl.innerText = `${m}:${s}`;
+    }
 
     let qs = state.timeSpent[state.cur] || 0;
     let qm = Math.floor(qs / 60).toString().padStart(2, '0');
@@ -258,15 +352,49 @@ window.AppExam = (() => {
     }
   }
 
+  function updateInTestTagUI() {
+    const q = QUESTIONS_DATA[state.cur];
+    if (!q) return;
+    const payload = getQuestionTagPayload(q, state.cur);
+    const activeTags = window.AppTags ? AppTags.getQuestionTags(payload.qKey) : [];
+    const btn = document.getElementById('btn-in-test-tags');
+    if (btn) {
+      btn.className = activeTags.length > 0
+        ? 'px-2 py-0.5 rounded text-[11px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-400'
+        : 'px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-gray-600 border border-gray-300 hover:bg-indigo-50';
+      btn.innerText = activeTags.length > 0 ? `🏷 Tags (${activeTags.length})` : '🏷 Tags';
+    }
+    const pillsRow = document.getElementById('in-test-tag-pills');
+    if (pillsRow) {
+      if (activeTags.length > 0 && window.AppTags) {
+        pillsRow.innerHTML = AppTags.renderTagPillsHtml(payload.qKey, true);
+        pillsRow.classList.remove('hidden');
+      } else {
+        pillsRow.innerHTML = '';
+        pillsRow.classList.add('hidden');
+      }
+    }
+  }
+
+  function openInTestTags() {
+    const q = QUESTIONS_DATA[state.cur];
+    if (!q || !window.AppTags) return;
+    const payload = getQuestionTagPayload(q, state.cur);
+    AppTags.openQuickTagModal(payload, () => {
+      updateInTestTagUI();
+    });
+  }
+
   function loadQ(idx) {
     state.cur = idx;
     if (state.stat[idx] === 'not_visited') state.stat[idx] = 'not_answered';
 
     let q = QUESTIONS_DATA[idx];
+    const isPractice = normalizeMode(ACTIVE_META.mode) === 'practice';
     document.getElementById('q-number-badge').innerText = idx + 1;
     document.getElementById('mobile-badge').innerText = idx + 1;
 
-    // Update Star, Note & SRS pills in question top bar
+    // Update Star, Note, SRS & Tags pills in question top bar
     const isStarred = !!state.stars[idx];
     const starBtn = document.getElementById('btn-in-test-star');
     starBtn.className = isStarred
@@ -288,6 +416,8 @@ window.AppExam = (() => {
       : 'px-2 py-0.5 rounded text-[11px] font-semibold bg-white text-gray-600 border border-gray-300 hover:bg-rose-50';
     srsBtn.innerText = isSrs ? '🔁 In SRS' : '🔁 SRS';
 
+    updateInTestTagUI();
+
     // Sync note box value
     document.getElementById('in-test-note-input').value = state.notes[idx] || '';
 
@@ -295,33 +425,40 @@ window.AppExam = (() => {
     let qTextHtml = q.text;
     if (q.image) qTextHtml += '<br><img src="' + q.image + '" class="max-w-full h-auto mt-3 border border-gray-300 rounded shadow-sm">';
     if (q.svg) qTextHtml += '<div class="mt-3">' + q.svg + '</div>';
-    document.getElementById('question-text').innerHTML = qTextHtml;
+    const qTextEl = document.getElementById('question-text');
+    qTextEl.innerHTML = qTextHtml;
 
     // Options
     let opts = document.getElementById('options-container');
     opts.innerHTML = '';
-    const tutorRevealed = (ACTIVE_META.mode === 'tutor' && state.tutorChecked[idx]);
+    const practiceRevealed = (isPractice && state.tutorChecked[idx]);
 
     q.options.forEach((opt, i) => {
       let isSel = state.ans[idx] === i;
       let style = isSel ? 'bg-blue-50 border-blue-600 ring-1 ring-blue-600 shadow-sm' : 'bg-white hover:bg-gray-50 border-gray-300';
-      if (tutorRevealed) {
+      if (practiceRevealed) {
         if (i === q.correct) style = 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500';
         else if (isSel && i !== q.correct) style = 'bg-red-50 border-red-500 ring-1 ring-red-500';
       }
       let l = document.createElement('label');
       l.className = `flex items-center p-2.5 sm:p-3.5 border rounded-lg cursor-pointer ${style}`;
-      l.innerHTML = `<input type="radio" name="opt" ${isSel ? 'checked' : ''} onchange="AppExam.selectOption(${i})" class="mr-2.5 sm:mr-3 w-4 h-4 text-blue-600 cursor-pointer"><span class="font-bold mr-2 text-xs sm:text-sm text-gray-600">(${i + 1})</span> <span class="flex-1 text-sm sm:text-base font-medium">${opt}</span>`;
+      l.innerHTML = `<input type="radio" name="opt" ${isSel ? 'checked' : ''} onchange="AppExam.selectOption(${i})" class="mr-2.5 sm:mr-3 w-4 h-4 text-blue-600 cursor-pointer flex-none"><span class="font-bold mr-2 text-xs sm:text-sm text-gray-600 flex-none">(${i + 1})</span> <span class="flex-1 text-sm sm:text-base font-medium min-w-0">${opt}</span>`;
       opts.appendChild(l);
     });
 
-    // Tutor mode controls
+    // Practice Mode instant answer & explanation box
     const tutorBar = document.getElementById('tutor-mode-bar');
     const tutorSol = document.getElementById('tutor-solution-box');
-    if (ACTIVE_META.mode === 'tutor') {
+    if (isPractice) {
       tutorBar.classList.remove('hidden');
-      if (tutorRevealed) {
-        tutorSol.innerHTML = `<strong>Correct Answer: (${q.correct + 1})</strong><div class="mt-1">${q.solution}</div>`;
+      if (practiceRevealed) {
+        const myAns = state.ans[idx];
+        const statusBadge = myAns === undefined
+          ? '<span class="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[11px] font-bold">Answer Revealed</span>'
+          : myAns === q.correct
+          ? '<span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px] font-bold">✓ Correct (+4)</span>'
+          : '<span class="px-2 py-0.5 rounded bg-red-600 text-white text-[11px] font-bold">✗ Incorrect (-1)</span>';
+        tutorSol.innerHTML = `<div class="flex items-center justify-between gap-2 mb-1.5 flex-wrap"><strong>Correct Answer: (${q.correct + 1})</strong>${statusBadge}</div><div class="mt-1 leading-relaxed">${q.solution}</div>`;
         tutorSol.classList.remove('hidden');
       } else {
         tutorSol.classList.add('hidden');
@@ -336,12 +473,16 @@ window.AppExam = (() => {
 
     updatePal();
     updateTimeUI();
-    if (window.triggerMathRender) setTimeout(window.triggerMathRender, 20);
+    if (window.renderMath) window.renderMath(document.getElementById('q-area'));
     saveSession();
   }
 
   function selectOption(i) {
     state.ans[state.cur] = i;
+    state.stat[state.cur] = 'answered';
+    if (normalizeMode(ACTIVE_META.mode) === 'practice') {
+      state.tutorChecked[state.cur] = true;
+    }
     loadQ(state.cur);
   }
 
@@ -435,7 +576,15 @@ window.AppExam = (() => {
     document.getElementById('modal-marked').innerText = counts.marked;
   }
 
-  function openSubmitModal() { updatePal(); document.getElementById('submit-modal').classList.remove('hidden'); }
+  function openSubmitModal() {
+    // Practice Mode has no end-of-test submit gate — save and finish immediately.
+    if (normalizeMode(ACTIVE_META.mode) === 'practice') {
+      finalSubmit();
+      return;
+    }
+    updatePal();
+    document.getElementById('submit-modal').classList.remove('hidden');
+  }
   function closeSubmitModal() { document.getElementById('submit-modal').classList.add('hidden'); }
 
   async function finalSubmit() {
@@ -458,15 +607,37 @@ window.AppExam = (() => {
     const score = (cor * 4) - (wrg * 1);
     const maxScore = QUESTIONS_DATA.length * 4;
     const accuracy = (cor + wrg) > 0 ? Math.round((cor / (cor + wrg)) * 100) : 0;
+    const normMode = normalizeMode(ACTIVE_META.mode);
+    const sourceTestId = ACTIVE_META.sourceTestId || ACTIVE_META.id || null;
+
+    // Smart default attempt name scoped to the source test
+    let attemptName = (ACTIVE_META.attemptName || '').trim();
+    if (!attemptName) {
+      try {
+        const allAtts = await AppDB.getAll('attempts');
+        const priorCount = sourceTestId
+          ? allAtts.filter(a => (a.sourceTestId || a.testId) === sourceTestId).length
+          : allAtts.length;
+        attemptName = `${normMode === 'practice' ? 'Practice' : 'Attempt'} #${priorCount + 1}`;
+      } catch (e) {
+        attemptName = normMode === 'practice' ? 'Practice' : 'Attempt';
+      }
+    }
 
     const attemptRecord = {
       id: 'att_' + Date.now(),
-      testId: ACTIVE_META.id,
+      testId: sourceTestId || ACTIVE_META.id,
+      sourceTestId,
       folderId: ACTIVE_META.folderId || 'fld_physics',
+      subjectId: ACTIVE_META.subjectId || null,
+      chapterId: ACTIVE_META.chapterId || null,
+      classLevel: ACTIVE_META.classLevel ?? null,
       testTitle: ACTIVE_META.title || 'Mock Test',
+      attemptName,
+      filterLabel: ACTIVE_META.filterLabel || 'All Questions',
       subject: ACTIVE_META.subject || 'General',
       candidate: state.candidate,
-      mode: ACTIVE_META.mode || 'exam',
+      mode: normMode,
       completedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       score,
@@ -485,6 +656,7 @@ window.AppExam = (() => {
       stars: { ...state.stars },
       notes: { ...state.notes },
       srsFlags: { ...state.srsFlags },
+      questionKeys: QUESTIONS_DATA.map((q, i) => (q._meta && q._meta.qKey) || AppDB.makeQuestionKey(sourceTestId || ACTIVE_META.id, i, q.text)),
       questions: QUESTIONS_DATA
     };
 
@@ -508,7 +680,21 @@ window.AppExam = (() => {
   }
 
   function openSavedAttempt(rec) {
-    QUESTIONS_DATA = normalizeQuestions(rec.questions || []);
+    ACTIVE_META = {
+      ...ACTIVE_META,
+      id: rec.testId,
+      sourceTestId: rec.sourceTestId || rec.testId,
+      folderId: rec.folderId || ACTIVE_META.folderId,
+      subjectId: rec.subjectId || null,
+      chapterId: rec.chapterId || null,
+      classLevel: rec.classLevel ?? null,
+      title: rec.testTitle || 'Mock Test',
+      subject: rec.subject || 'General',
+      mode: normalizeMode(rec.mode),
+      attemptName: rec.attemptName || '',
+      filterLabel: rec.filterLabel || 'All Questions'
+    };
+    QUESTIONS_DATA = normalizeQuestions(rec.questions || [], ACTIVE_META);
     LAST_ATTEMPT = rec;
     state.ans = rec.ans || {};
     state.stat = rec.stat || {};
@@ -517,6 +703,15 @@ window.AppExam = (() => {
     state.notes = rec.notes || {};
     document.getElementById('setup-screen').classList.add('hidden');
     renderScorecard(rec);
+  }
+
+  function openScorecardTags(idx) {
+    const q = QUESTIONS_DATA[idx];
+    if (!q || !window.AppTags) return;
+    const payload = getQuestionTagPayload(q, idx);
+    AppTags.openQuickTagModal(payload, () => {
+      if (LAST_ATTEMPT) renderScorecard(LAST_ATTEMPT);
+    });
   }
 
   function renderScorecard(rec) {
@@ -533,6 +728,9 @@ window.AppExam = (() => {
       let st = rec.stat ? rec.stat[i] : '';
       let isStarred = !!(rec.stars && rec.stars[i]);
       let note = rec.notes ? (rec.notes[i] || '') : '';
+      const qPayload = getQuestionTagPayload(q, i);
+      const qTagPills = window.AppTags ? AppTags.renderTagPillsHtml(qPayload.qKey, true) : '';
+      const qTagCount = window.AppTags ? AppTags.getQuestionTagIds(qPayload.qKey).length : 0;
 
       reviewData.all.push(i);
       if (isStarred) reviewData.starred.push(i);
@@ -569,8 +767,12 @@ window.AppExam = (() => {
               ${statusText}
               ${isStarred ? '<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-xs font-bold">★ Starred</span>' : ''}
               ${(st === 'marked' || st === 'marked_answered') ? '<span class="bg-purple-100 text-purple-800 px-2 py-0.5 rounded text-xs font-bold">Marked</span>' : ''}
+              ${qTagPills}
             </div>
-            <div class="text-xs font-mono bg-white px-2 py-1 border rounded shadow-sm text-gray-600">Time: <b>${tM}:${tS}</b></div>
+            <div class="flex items-center gap-1.5 print-hide">
+              <button onclick="AppExam.openScorecardTags(${i})" class="px-2 py-1 rounded text-[11px] font-bold border ${qTagCount > 0 ? 'bg-indigo-50 text-indigo-800 border-indigo-300' : 'bg-white text-slate-600 border-slate-200 hover:bg-indigo-50'}">🏷 ${qTagCount > 0 ? `Tags (${qTagCount})` : 'Tag'}</button>
+              <div class="text-xs font-mono bg-white px-2 py-1 border rounded shadow-sm text-gray-600">Time: <b>${tM}:${tS}</b></div>
+            </div>
           </div>
           <div class="mb-3 text-sm sm:text-base font-medium text-gray-800">${qTextHtml}</div>
           ${note ? `<div class="mb-3 p-2.5 bg-blue-50 border border-blue-200 rounded text-xs text-blue-900"><strong>📝 Your In-Test Note:</strong> ${window.escapeHtml(note)}</div>` : ''}
@@ -590,9 +792,12 @@ window.AppExam = (() => {
     });
 
     document.getElementById('results-screen').classList.remove('hidden');
-    document.getElementById('res-title').innerText = rec.testTitle || 'Examination Scorecard';
-    document.getElementById('res-timestamp').innerText = `${new Date(rec.completedAt).toLocaleString()} | ${rec.subject} | Candidate: ${rec.candidate}`;
-    document.getElementById('sol-container').innerHTML = html;
+    const attTag = rec.attemptName ? ` — ${rec.attemptName}` : '';
+    const modeLabel = normalizeMode(rec.mode) === 'practice' ? 'Practice' : 'Test';
+    document.getElementById('res-title').innerText = (rec.testTitle || 'Examination Scorecard') + attTag;
+    document.getElementById('res-timestamp').innerText = `${new Date(rec.completedAt).toLocaleString()} | ${modeLabel} | ${rec.filterLabel || 'All Questions'} | ${rec.subject} | Candidate: ${rec.candidate}`;
+    const solEl = document.getElementById('sol-container');
+    solEl.innerHTML = html;
 
     document.getElementById('r-score').innerText = rec.score;
     document.getElementById('r-max-score').innerText = `out of ${rec.maxScore}`;
@@ -624,11 +829,11 @@ window.AppExam = (() => {
     document.getElementById('rev-cnt-skipped').innerText = reviewData.skipped.length;
     document.getElementById('rev-cnt-starred').innerText = reviewData.starred.length;
 
-    if (window.triggerMathRender) setTimeout(window.triggerMathRender, 20);
+    if (window.renderMath) window.renderMath(solEl);
   }
 
   // ---------------- SMART REATTEMPT ENGINE ----------------
-  function launchSmartReattempt(subset, mode = 'exam') {
+  function launchSmartReattempt(subset, mode = 'test') {
     if (!LAST_ATTEMPT) return;
     let indices = [];
     let label = '';
@@ -650,15 +855,20 @@ window.AppExam = (() => {
     startTest({
       questions: subsetQs,
       meta: {
-        id: LAST_ATTEMPT.testId,
+        id: LAST_ATTEMPT.sourceTestId || LAST_ATTEMPT.testId,
+        sourceTestId: LAST_ATTEMPT.sourceTestId || LAST_ATTEMPT.testId,
         folderId: LAST_ATTEMPT.folderId,
-        title: `${LAST_ATTEMPT.testTitle} (${label})`,
+        subjectId: LAST_ATTEMPT.subjectId || null,
+        chapterId: LAST_ATTEMPT.chapterId || null,
+        classLevel: LAST_ATTEMPT.classLevel ?? null,
+        title: `${LAST_ATTEMPT.testTitle}`,
+        filterLabel: label,
         subject: LAST_ATTEMPT.subject,
         duration: estMins,
-        mode
+        mode: normalizeMode(mode)
       }
     });
-    window.showToast(`Started ${label} drill (${subsetQs.length} Qs, ${mode.toUpperCase()} mode)!`, 'success');
+    window.showToast(`Started ${label} drill (${subsetQs.length} Qs, ${normalizeMode(mode).toUpperCase()} mode)!`, 'success');
   }
 
   function printScorecard(onlyMistakesAndStarred = false) {
@@ -729,6 +939,37 @@ window.AppExam = (() => {
     }
   }
 
+  function updateReviewTagUI(q, idx) {
+    const payload = getQuestionTagPayload(q, idx);
+    const activeTags = window.AppTags ? AppTags.getQuestionTags(payload.qKey) : [];
+    const tagsBtn = document.getElementById('rev-tags-btn');
+    if (tagsBtn) {
+      tagsBtn.innerText = activeTags.length > 0 ? `🏷 Tags (${activeTags.length})` : '🏷 Tags';
+      tagsBtn.className = activeTags.length > 0
+        ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-indigo-100 text-indigo-900 border border-indigo-400'
+        : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-indigo-50';
+    }
+    const pillsEl = document.getElementById('rev-tag-pills');
+    if (pillsEl) {
+      if (activeTags.length > 0 && window.AppTags) {
+        pillsEl.innerHTML = AppTags.renderTagPillsHtml(payload.qKey, false);
+        pillsEl.classList.remove('hidden');
+      } else {
+        pillsEl.innerHTML = '';
+        pillsEl.classList.add('hidden');
+      }
+    }
+  }
+
+  function openReviewTags() {
+    const q = QUESTIONS_DATA[currentReviewQIdx];
+    if (!q || !window.AppTags) return;
+    const payload = getQuestionTagPayload(q, currentReviewQIdx);
+    AppTags.openQuickTagModal(payload, () => {
+      updateReviewTagUI(q, currentReviewQIdx);
+    });
+  }
+
   async function loadReviewQ(idx) {
     currentReviewQIdx = idx;
     let q = QUESTIONS_DATA[idx];
@@ -741,19 +982,21 @@ window.AppExam = (() => {
     document.getElementById('rev-q-num-badge').innerText = idx + 1;
     document.getElementById('rev-ai-output').classList.add('hidden');
 
-    // Star & SRS buttons in Review
+    // Star, SRS & Tags buttons in Review
     const starBtn = document.getElementById('rev-star-btn');
     starBtn.innerText = isStarred ? '★ Starred' : '☆ Star';
     starBtn.className = isStarred
-      ? 'px-2.5 py-1 rounded text-xs font-bold bg-amber-400 text-amber-950 border border-amber-500'
-      : 'px-2.5 py-1 rounded text-xs font-semibold bg-white text-gray-700 border border-gray-300 hover:bg-amber-50';
+      ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 text-amber-950 border border-amber-500'
+      : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-gray-700 border border-gray-300 hover:bg-amber-50';
 
     const inSrs = await AppSRS.isEnrolled(rec?.testId, idx, q.text);
     const srsBtn = document.getElementById('rev-srs-btn');
-    srsBtn.innerText = inSrs ? '🔁 In SRS Deck' : '🔁 Add to SRS';
+    srsBtn.innerText = inSrs ? '🔁 In SRS' : '🔁 SRS';
     srsBtn.className = inSrs
-      ? 'px-2.5 py-1 rounded text-xs font-bold bg-rose-100 text-rose-800 border border-rose-400'
-      : 'px-2.5 py-1 rounded text-xs font-semibold bg-white text-gray-700 border border-gray-300 hover:bg-rose-50';
+      ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-100 text-rose-800 border border-rose-400'
+      : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-gray-700 border border-gray-300 hover:bg-rose-50';
+
+    updateReviewTagUI(q, idx);
 
     document.getElementById('rev-note-input').value = note;
 
@@ -788,7 +1031,7 @@ window.AppExam = (() => {
         div.className += 'bg-white border-gray-300 text-gray-700';
         iconHtml = `<div class="w-6 h-6 flex-none rounded-full flex items-center justify-center border border-gray-400 font-bold text-xs text-gray-500">${i + 1}</div>`;
       }
-      div.innerHTML = `${iconHtml}<span class="flex-1 font-medium text-sm sm:text-base">${opt}</span>`;
+      div.innerHTML = `${iconHtml}<span class="flex-1 font-medium text-sm sm:text-base min-w-0">${opt}</span>`;
       optsContainer.appendChild(div);
     });
 
@@ -806,7 +1049,7 @@ window.AppExam = (() => {
       gridBtns[i].classList.toggle('ring-indigo-500', num === idx + 1);
     }
 
-    if (window.triggerMathRender) setTimeout(window.triggerMathRender, 20);
+    if (window.renderMath) window.renderMath(document.getElementById('interactive-review-screen'));
   }
 
   async function toggleReviewStar() {
@@ -898,10 +1141,14 @@ window.AppExam = (() => {
     } else if (e.key.toLowerCase() === 'n') {
       e.preventDefault();
       toggleInTestNoteDrawer();
+    } else if (e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      openInTestTags();
     }
   });
 
   return {
+    normalizeMode,
     normalizeQuestions,
     setLoadedQuestions,
     getLoadedQuestions,
@@ -917,6 +1164,9 @@ window.AppExam = (() => {
     toggleInTestNoteDrawer,
     saveInTestNote,
     appendQuickTag,
+    openInTestTags,
+    openReviewTags,
+    openScorecardTags,
     handleAction,
     navigateQuestion,
     toggleMobilePalette,

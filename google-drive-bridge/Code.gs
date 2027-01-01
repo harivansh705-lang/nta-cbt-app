@@ -81,7 +81,7 @@ function handleRequest(payload) {
 
   if (action === 'fullSync') {
     const masterName = 'master_sync.json';
-    let cloudState = { folders: [], tests: [], attempts: [], srs: [] };
+    let cloudState = { folders: [], tests: [], attempts: [], srs: [], tags: [], qtags: [] };
     const iter = syncFolder.getFilesByName(masterName);
     if (iter.hasNext()) {
       try {
@@ -95,6 +95,8 @@ function handleRequest(payload) {
       tests: mergeLists(cloudState.tests, incoming.tests),
       attempts: mergeLists(cloudState.attempts, incoming.attempts),
       srs: mergeLists(cloudState.srs, incoming.srs),
+      tags: mergeLists(cloudState.tags, incoming.tags),
+      qtags: mergeLists(cloudState.qtags, incoming.qtags),
       syncedAt: new Date().toISOString()
     };
 

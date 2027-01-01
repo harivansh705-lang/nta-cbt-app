@@ -88,7 +88,7 @@ window.AppAI = (() => {
       const reply = json.candidates?.[0]?.content?.parts?.[0]?.text || 'No response returned.';
       if (outputEl) {
         outputEl.innerHTML = `<div class="text-xs sm:text-sm whitespace-pre-wrap leading-relaxed text-slate-800">${window.escapeHtml(reply)}</div>`;
-        if (window.triggerMathRender) setTimeout(window.triggerMathRender, 30);
+        if (window.renderMath) window.renderMath(outputEl);
       }
     } catch (err) {
       if (outputEl) {

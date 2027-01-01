@@ -206,6 +206,7 @@ window.AppSRS = (() => {
         </div>
       `;
     }).join('');
+    if (window.renderMath) window.renderMath(listEl);
   }
 
   async function removeCard(id) {
@@ -295,7 +296,7 @@ window.AppSRS = (() => {
       }
     }, 1000);
 
-    if (window.triggerMathRender) setTimeout(window.triggerMathRender, 20);
+    if (window.renderMath) window.renderMath(document.getElementById('srs-drill-modal'));
   }
 
   function updateDrillStopwatchUI() {
@@ -334,7 +335,7 @@ window.AppSRS = (() => {
     document.getElementById('srs-drill-solution').innerHTML = q.solution || 'No explanation provided.';
     document.getElementById('srs-drill-solution-box').classList.remove('hidden');
     document.getElementById('srs-drill-rating-bar').classList.remove('hidden');
-    if (window.triggerMathRender) setTimeout(window.triggerMathRender, 20);
+    if (window.renderMath) window.renderMath(document.getElementById('srs-drill-solution-box'));
   }
 
   async function rateCard(quality) {

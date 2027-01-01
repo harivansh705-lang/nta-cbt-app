@@ -5,17 +5,7 @@ window.escapeHtml = function(str) {
   return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 };
 
-window.triggerMathRender = function() {
-  if (window.renderMathInElement) {
-    renderMathInElement(document.body, {
-      delimiters: [
-        { left: '$$', right: '$$', display: true },
-        { left: '$', right: '$', display: false }
-      ],
-      throwOnError: false
-    });
-  }
-};
+// LaTeX rendering is provided by ./math.js (window.renderMath / window.triggerMathRender).
 
 window.copyTextSafe = function(text, successMsg = 'Copied to clipboard!') {
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -139,6 +129,7 @@ window.AppUI = (() => {
 
   async function init() {
     await AppDB.ensureDefaultFolders();
+    if (window.AppTags) await AppTags.refreshCache();
     loadSettingsInputs();
 
     const inputField = document.getElementById('input-modal-field');
@@ -184,11 +175,11 @@ window.AppUI = (() => {
 
   const TAB_TITLES = {
     setup: { title: 'Home & Quick Launch', sub: 'Import question papers, pick mode, or jump into a test' },
-    bank: { title: 'Anki Nested Folders & Tests', sub: 'Organize subjects into unlimited sub-folders offline' },
-    history: { title: 'Exam Attempts & Analytics', sub: 'Review scorecards, negative marks, and launch smart reattempts' },
+    bank: { title: 'Subjects, Chapters & Tests', sub: 'Physics, Chemistry & Biology with Practice/Test Launch & Multi-Tag Roll-Up' },
+    history: { title: 'Exam Attempts & Analytics', sub: 'Review scorecards, rename attempts, and launch smart reattempts' },
     srs: { title: 'NEET SRS Speed-Builder', sub: 'Anki-style custom spaced repetition to build NEET speed' },
     mistakes: { title: 'Mistake Notebook', sub: 'All ★ Starred questions, Wrong answers, and In-Test Notes in one place' },
-    trash: { title: 'Trash & Recovery Bin', sub: 'Restore accidentally deleted folders, tests, attempts, or SRS cards' }
+    trash: { title: 'Trash & Recovery Bin', sub: 'Restore accidentally deleted chapters, tests, attempts, tags, or SRS cards' }
   };
 
   function switchDashTab(tab) {
@@ -288,7 +279,10 @@ window.AppUI = (() => {
   function buildFolderTreeList(folders, parentId = null, depth = 0, visited = new Set()) {
     const children = folders
       .filter(f => (f.parentId || null) === parentId && !visited.has(f.id))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => {
+        if (a.isChapter && b.isChapter) return (a.chapterNo || 999) - (b.chapterNo || 999);
+        return String(a.name).localeCompare(String(b.name));
+      });
     let result = [];
     for (const child of children) {
       visited.add(child.id);
@@ -553,86 +547,24 @@ window.AppUI = (() => {
   }
 
   async function renderFoldersAndTests() {
-    const folders = await AppDB.getAll('folders');
-    const tests = (await AppDB.getAll('tests')).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    const searchQ = (document.getElementById('bank-search-input')?.value || '').toLowerCase().trim();
-
-    const badge = document.getElementById('bank-count-badge');
-    if (badge) badge.innerText = tests.length;
-
-    const treeContainer = document.getElementById('folder-tree-container');
-    if (treeContainer) {
-      treeContainer.innerHTML = `
-        <div class="flex items-center justify-between gap-2 pb-1">
-          <button onclick="AppUI.selectFolderFilter('all')" class="px-3 py-1.5 rounded-xl text-xs font-bold border transition ${activeFolderFilter === 'all' ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}">
-            📚 All Folders (${tests.length})
-          </button>
-          <button onclick="AppUI.createNewFolder(null)" class="px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed border-indigo-400 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">+ Root Folder</button>
-        </div>
-        <div class="space-y-1">${renderFolderNodesHtml(folders, tests, null, 0)}</div>
-      `;
-    }
-
-    const allowedIds = activeFolderFilter === 'all'
-      ? null
-      : AppDB.getDescendantFolderIds(activeFolderFilter, folders);
-
-    const filtered = tests.filter(t => {
-      if (allowedIds && !allowedIds.has(t.folderId)) return false;
-      if (searchQ && !(`${t.title} ${t.subject}`).toLowerCase().includes(searchQ)) return false;
-      return true;
-    });
-
-    const orderedFolders = buildFolderTreeList(folders);
-    const listEl = document.getElementById('saved-tests-list');
-    if (!listEl) return;
-
-    if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-300 rounded-2xl bg-white">No tests in this folder yet. Import a JSON/TXT paper or try the 3-Q Demo.</div>`;
+    if (window.AppLibrary && typeof window.AppLibrary.render === 'function') {
+      await window.AppLibrary.render();
       return;
     }
-
-    listEl.innerHTML = filtered.map(t => {
-      const pathStr = AppDB.getFolderPath(t.folderId, folders);
-      const moveOptions = orderedFolders.map(({ folder }) =>
-        `<option value="${folder.id}" ${folder.id === t.folderId ? 'selected' : ''}>${window.escapeHtml(AppDB.getFolderPath(folder.id, folders))}</option>`
-      ).join('');
-      return `
-        <div class="p-3.5 border border-slate-200 rounded-2xl bg-white hover:border-indigo-300 transition shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-bold text-sm text-slate-900 truncate">${window.escapeHtml(t.title)}</span>
-              <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold">📁 ${window.escapeHtml(pathStr)}</span>
-              ${t.driveFileId ? '<span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">☁ Drive</span>' : ''}
-            </div>
-            <div class="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-              <span>${window.escapeHtml(t.subject)}</span>
-              <span>&bull;</span>
-              <strong class="text-slate-700">${t.questionCount || t.questions.length} MCQs</strong>
-              <span>&bull;</span>
-              <span>${t.duration || 90} mins</span>
-              <span>&bull;</span>
-              <select onchange="AppUI.moveTestToFolder('${t.id}', this.value)" title="Move to folder" class="text-[11px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-600 max-w-[160px]">
-                ${moveOptions}
-              </select>
-            </div>
-          </div>
-          <div class="flex flex-wrap gap-1.5 flex-none">
-            <button onclick="AppUI.startSavedTest('${t.id}', 'exam')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs">Start Exam</button>
-            <button onclick="AppUI.startSavedTest('${t.id}', 'tutor')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs">Tutor</button>
-            <button onclick="AppSync.uploadSingleTestToDrive('${t.id}')" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold">Drive</button>
-            <button onclick="AppUI.trashItem('tests', '${t.id}')" class="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-xs font-semibold">Trash</button>
-          </div>
-        </div>
-      `;
-    }).join('');
   }
 
-  async function startSavedTest(id, mode = 'exam') {
+  function refreshLibraryViews() {
+    return renderFoldersAndTests();
+  }
+
+  async function startSavedTest(id) {
+    if (window.AppLibrary && typeof window.AppLibrary.openLaunchModal === 'function') {
+      await window.AppLibrary.openLaunchModal(id);
+      return;
+    }
     const rec = await AppDB.get('tests', id);
     if (!rec) return;
-    const shuffle = !!document.getElementById('shuffle-q-chk')?.checked;
-    AppExam.startTest({ questions: rec.questions, meta: rec, shuffle, mode });
+    AppExam.startTest({ questions: rec.questions, meta: rec, mode: 'test' });
   }
 
   // ---------------- ATTEMPTS HISTORY ----------------
@@ -644,29 +576,42 @@ window.AppUI = (() => {
     if (!listEl) return;
 
     if (attempts.length === 0) {
-      listEl.innerHTML = `<div class="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-300 rounded-2xl bg-white">No completed exams yet. Submit a test to view scorecards, negative-marking analysis, and targeted reattempts.</div>`;
+      listEl.innerHTML = `<div class="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-300 rounded-2xl bg-white">No completed exams yet. Submit a test or finish a Practice session to view scorecards, negative-marking analysis, and targeted reattempts.</div>`;
       return;
     }
 
-    listEl.innerHTML = attempts.map(a => `
-      <div class="p-3.5 border border-slate-200 rounded-2xl bg-white hover:border-indigo-300 transition shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-bold text-sm text-slate-900 truncate">${window.escapeHtml(a.testTitle)}</span>
-            <span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 font-extrabold text-xs">${a.score} / ${a.maxScore}</span>
-            <span class="px-2 py-0.5 rounded-md bg-red-50 text-red-700 text-[10px] font-bold">-${a.wrong} neg</span>
+    listEl.innerHTML = attempts.map(a => {
+      const isPractice = AppExam.normalizeMode(a.mode) === 'practice';
+      const modeBadge = isPractice
+        ? '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Practice</span>'
+        : '<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold">Test</span>';
+      const filterBadge = a.filterLabel && a.filterLabel !== 'All Questions'
+        ? `<span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">${window.escapeHtml(a.filterLabel)}</span>`
+        : '';
+      const displayTitle = a.attemptName ? `${a.testTitle} — ${a.attemptName}` : a.testTitle;
+      return `
+        <div class="p-3.5 border border-slate-200 rounded-2xl bg-white hover:border-indigo-300 transition shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-bold text-sm text-slate-900 truncate">${window.escapeHtml(displayTitle)}</span>
+              ${modeBadge}
+              ${filterBadge}
+              <span class="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 font-extrabold text-xs">${a.score} / ${a.maxScore}</span>
+              <span class="px-2 py-0.5 rounded-md bg-red-50 text-red-700 text-[10px] font-bold">-${a.wrong} neg</span>
+            </div>
+            <div class="text-xs text-slate-500 mt-1">
+              Correct: <strong class="text-emerald-700">${a.correct}</strong> &bull; Wrong: <strong class="text-red-600">${a.wrong}</strong> &bull; Acc: <strong class="text-slate-800">${a.accuracy}%</strong> &bull; ${new Date(a.completedAt).toLocaleString()}
+            </div>
           </div>
-          <div class="text-xs text-slate-500 mt-1">
-            Correct: <strong class="text-emerald-700">${a.correct}</strong> &bull; Wrong: <strong class="text-red-600">${a.wrong}</strong> &bull; Acc: <strong class="text-slate-800">${a.accuracy}%</strong> &bull; ${new Date(a.completedAt).toLocaleString()}
+          <div class="flex flex-wrap gap-1.5 flex-none">
+            <button onclick="AppLibrary.renameAttempt('${a.id}')" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold">✎ Rename</button>
+            <button onclick="AppUI.openAttemptScorecard('${a.id}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs">Analysis</button>
+            <button onclick="AppSync.uploadSingleResultToDrive('${a.id}')" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold">Drive</button>
+            <button onclick="AppUI.trashItem('attempts', '${a.id}')" class="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-xs font-semibold">Trash</button>
           </div>
         </div>
-        <div class="flex flex-wrap gap-1.5 flex-none">
-          <button onclick="AppUI.openAttemptScorecard('${a.id}')" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs">Scorecard &amp; Reattempt</button>
-          <button onclick="AppSync.uploadSingleResultToDrive('${a.id}')" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold">Drive</button>
-          <button onclick="AppUI.trashItem('attempts', '${a.id}')" class="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-xs font-semibold">Trash</button>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
   async function openAttemptScorecard(id) {
@@ -751,6 +696,7 @@ window.AppUI = (() => {
         </div>
       `;
     }).join('');
+    if (window.renderMath) window.renderMath(container);
   }
 
   async function enrollMistakeToSrs(mIdx) {
@@ -775,7 +721,7 @@ window.AppUI = (() => {
     AppAI.copyQuestionForGemini(it.q, it.myAns, it.timeSec, it.note);
   }
 
-  function drillAllMistakes(mode = 'tutor') {
+  function drillAllMistakes(mode = 'practice') {
     const items = window._mistakeCache || [];
     if (items.length === 0) return window.showToast('No questions in current Mistake Notebook filter.', 'warn');
     AppExam.startTest({
@@ -799,11 +745,12 @@ window.AppUI = (() => {
   }
 
   async function renderTrashBin() {
-    const trashedFolders = (await AppDB.getTrashed('folders')).map(x => ({ ...x, _store: 'folders', _label: `📁 Folder: ${x.name}` }));
+    const trashedFolders = (await AppDB.getTrashed('folders')).map(x => ({ ...x, _store: 'folders', _label: `${x.isChapter ? '📖 Chapter' : '📁 Folder'}: ${x.name}` }));
     const trashedTests = (await AppDB.getTrashed('tests')).map(x => ({ ...x, _store: 'tests', _label: `📄 Test: ${x.title}` }));
     const trashedAttempts = (await AppDB.getTrashed('attempts')).map(x => ({ ...x, _store: 'attempts', _label: `📊 Attempt: ${x.testTitle} (${x.score}/${x.maxScore})` }));
     const trashedSrs = (await AppDB.getTrashed('srs')).map(x => ({ ...x, _store: 'srs', _label: `🔁 SRS Card: ${x.testTitle} (Q${(x.qIndex || 0) + 1})` }));
-    const all = [...trashedFolders, ...trashedTests, ...trashedAttempts, ...trashedSrs];
+    const trashedTags = (await AppDB.getTrashed('tags')).map(x => ({ ...x, _store: 'tags', _label: `🏷 Tag: ${x.name}` }));
+    const all = [...trashedFolders, ...trashedTests, ...trashedAttempts, ...trashedSrs, ...trashedTags];
 
     const badge = document.getElementById('trash-count-badge');
     if (badge) badge.innerText = all.length;
@@ -831,6 +778,7 @@ window.AppUI = (() => {
 
   async function restoreTrashed(storeName, id) {
     await AppDB.restore(storeName, id);
+    if (window.AppTags) await AppTags.refreshCache();
     await refreshAllDashboardViews();
     window.showToast('Restored from Trash!', 'success');
   }
@@ -945,6 +893,7 @@ window.AppUI = (() => {
     switchSyncTab,
     saveAppSettings,
     returnToDashboard,
-    renderFoldersAndTests
+    renderFoldersAndTests,
+    refreshLibraryViews
   };
 })();

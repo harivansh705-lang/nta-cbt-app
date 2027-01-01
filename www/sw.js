@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nta-cbt-air1-v4';
+const CACHE_NAME = 'nta-cbt-air1-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -6,11 +6,36 @@ const ASSETS = [
   './icon-192.png',
   './icon-512.png',
   './css/tailwind.min.css',
+  './vendor/katex/katex.min.css',
+  './vendor/katex/katex.min.js',
+  './vendor/katex/fonts/KaTeX_AMS-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2',
+  './vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2',
+  './vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Main-Bold.woff2',
+  './vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2',
+  './vendor/katex/fonts/KaTeX_Main-Italic.woff2',
+  './vendor/katex/fonts/KaTeX_Main-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2',
+  './vendor/katex/fonts/KaTeX_Math-Italic.woff2',
+  './vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2',
+  './vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2',
+  './vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Script-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Size1-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Size2-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Size3-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Size4-Regular.woff2',
+  './vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2',
+  './js/math.js',
   './js/db.js',
+  './js/tags.js',
   './js/sync.js',
   './js/srs.js',
   './js/ai.js',
   './js/exam.js',
+  './js/library.js',
   './js/ota.js',
   './js/app.js'
 ];
@@ -26,5 +51,17 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const u = e.request.url;
   if (u.includes('/api/') || u.includes('/ota/') || u.includes('script.google.com') || u.includes('generativelanguage.googleapis.com')) return;
+  if (e.request.mode === 'navigate' || u.endsWith('/index.html')) {
+    e.respondWith(
+      fetch(e.request)
+        .then(res => {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then(c => c.put(e.request, clone)).catch(() => {});
+          return res;
+        })
+        .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
+    );
+    return;
+  }
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).catch(() => r)));
 });
