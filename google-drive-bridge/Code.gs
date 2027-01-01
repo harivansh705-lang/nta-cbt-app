@@ -51,11 +51,17 @@ function upsertJsonFile(folder, fileName, contentObj, existingFileId) {
   return folder.createFile(fileName, contentStr, MimeType.PLAIN_TEXT);
 }
 
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
 // Merge-only: preserves every record across devices; newer updatedAt wins, never deletes existing cloud records
 function mergeLists(cloudArr, localArr) {
-  const map = {};
-  (cloudArr || []).forEach(item => { if (item && item.id) map[item.id] = item; });
-  (localArr || []).forEach(item => {
+  const map = Object.create(null);
+  (Array.isArray(cloudArr) ? cloudArr : []).forEach(item => {
+    if (item && item.id) map[item.id] = item;
+  });
+  (Array.isArray(localArr) ? localArr : []).forEach(item => {
     if (!item || !item.id) return;
     const prev = map[item.id];
     if (!prev || String(item.updatedAt || '') >= String(prev.updatedAt || '')) {
@@ -65,6 +71,43 @@ function mergeLists(cloudArr, localArr) {
     }
   });
   return Object.keys(map).map(k => map[k]);
+}
+
+// Future-proof dynamic merge: merges ALL array/list keys across cloud & incoming with mergeLists
+// and preserves any other non-metadata keys generically so new app data types never require redeploying Code.gs
+function mergeSyncState(cloudState, incoming) {
+  const cs = isPlainObject(cloudState) ? cloudState : {};
+  const inc = isPlainObject(incoming) ? incoming : {};
+  const out = {};
+  const skip = { syncedAt: 1, __proto__: 1, constructor: 1, prototype: 1 };
+  const keys = Object.create(null);
+
+  Object.keys(cs).forEach(k => { if (!skip[k]) keys[k] = 1; });
+  Object.keys(inc).forEach(k => { if (!skip[k]) keys[k] = 1; });
+
+  Object.keys(keys).forEach(k => {
+    const cVal = cs[k];
+    const iVal = inc[k];
+    if (Array.isArray(cVal) || Array.isArray(iVal)) {
+      out[k] = mergeLists(cVal, iVal);
+    } else if (iVal !== undefined && cVal !== undefined) {
+      if (isPlainObject(cVal) && isPlainObject(iVal)) {
+        if (cVal.updatedAt !== undefined || iVal.updatedAt !== undefined) {
+          out[k] = String(iVal.updatedAt || '') >= String(cVal.updatedAt || '') ? iVal : cVal;
+        } else {
+          out[k] = Object.assign({}, cVal, iVal);
+        }
+      } else if (k === 'schemaVersion' && typeof cVal === 'number' && typeof iVal === 'number') {
+        out[k] = Math.max(cVal, iVal);
+      } else {
+        out[k] = iVal;
+      }
+    } else {
+      out[k] = iVal !== undefined ? iVal : cVal;
+    }
+  });
+
+  return out;
 }
 
 function handleRequest(payload) {
@@ -81,25 +124,22 @@ function handleRequest(payload) {
 
   if (action === 'fullSync') {
     const masterName = 'master_sync.json';
-    let cloudState = { folders: [], tests: [], attempts: [], srs: [], tags: [], qtags: [], drafts: [] };
+    let cloudState = {};
     const iter = syncFolder.getFilesByName(masterName);
     if (iter.hasNext()) {
       try {
-        cloudState = JSON.parse(iter.next().getBlob().getDataAsString('UTF-8'));
+        const parsed = JSON.parse(iter.next().getBlob().getDataAsString('UTF-8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          cloudState = parsed;
+        }
       } catch (e) {}
     }
 
-    const incoming = payload.data || {};
-    const merged = {
-      folders: mergeLists(cloudState.folders, incoming.folders),
-      tests: mergeLists(cloudState.tests, incoming.tests),
-      attempts: mergeLists(cloudState.attempts, incoming.attempts),
-      srs: mergeLists(cloudState.srs, incoming.srs),
-      tags: mergeLists(cloudState.tags, incoming.tags),
-      qtags: mergeLists(cloudState.qtags, incoming.qtags),
-      drafts: mergeLists(cloudState.drafts, incoming.drafts),
-      syncedAt: new Date().toISOString()
-    };
+    const incoming = (payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data))
+      ? payload.data
+      : {};
+    const merged = mergeSyncState(cloudState, incoming);
+    merged.syncedAt = new Date().toISOString();
 
     upsertJsonFile(syncFolder, masterName, merged, null);
 
