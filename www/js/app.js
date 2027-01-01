@@ -146,7 +146,26 @@ window.AppUI = (() => {
     await refreshAllDashboardViews();
     switchDashTab('setup');
 
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    const isNativeCapacitor = !!(
+      window.Capacitor &&
+      (typeof window.Capacitor.isNativePlatform === 'function'
+        ? window.Capacitor.isNativePlatform()
+        : (typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() !== 'web'))
+    );
+
+    if (isNativeCapacitor) {
+      // Never let a Service Worker cache mask Capgo OTA bundles inside the native APK.
+      if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations()
+          .then(regs => Promise.all(regs.map(r => r.unregister())))
+          .catch(() => {});
+      }
+      if ('caches' in window && caches.keys) {
+        caches.keys()
+          .then(ks => Promise.all(ks.filter(k => k.startsWith('nta-cbt-')).map(k => caches.delete(k))))
+          .catch(() => {});
+      }
+    } else if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 

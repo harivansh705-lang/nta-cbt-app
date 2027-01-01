@@ -184,17 +184,7 @@ window.AppOTA = (() => {
         }
       } catch (e) {}
 
-      let effectiveCurrent = currentVersion;
-      if (!effectiveCurrent || effectiveCurrent === 'builtin') {
-        try {
-          const saved = localStorage.getItem(OTA_VERSION_KEY);
-          if (saved && isTimestampVersion(saved) && saved === remoteVersion) {
-            return;
-          }
-        } catch (e) {}
-      }
-
-      if (!isNewerVersion(remoteVersion, effectiveCurrent)) return;
+      if (!isNewerVersion(remoteVersion, currentVersion)) return;
 
       const bundle = await updater.download({
         url: remoteUrl,
