@@ -31,6 +31,15 @@ jobs:
           npm run build:css
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
+          # Upgrade generated Capacitor 6 Android project for @capgo/capacitor-updater 6.54.14
+          # (work-runtime 2.10.5 requires compileSdk 35; lifecycle-process 2.10.0 & play-services-tasks 18.4.1 require minSdk 23)
+          sed -i 's/minSdkVersion = 22/minSdkVersion = 23/' android/variables.gradle
+          sed -i 's/compileSdkVersion = 34/compileSdkVersion = 35/' android/variables.gradle
+          sed -i 's/com\.android\.tools\.build:gradle:[0-9.]\+/com.android.tools.build:gradle:8.7.2/' android/build.gradle
+          sed -i 's/gradle-[0-9.]\+-all\.zip/gradle-8.9-all.zip/' android/gradle/wrapper/gradle-wrapper.properties
+          grep -E "minSdkVersion|compileSdkVersion|targetSdkVersion" android/variables.gradle
+          grep "com.android.tools.build:gradle" android/build.gradle
+          grep "distributionUrl" android/gradle/wrapper/gradle-wrapper.properties
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
             sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
