@@ -6,4 +6,329 @@
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+/* Smooth modern typography & surface tokens */
+:root {
+  --surface-bg: #f4f6fb;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-border: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+}
+
+html.dark {
+  color-scheme: dark;
+  --surface-bg: #0b1120;
+  --surface-card: #111a2e;
+  --surface-subtle: #18233a;
+  --surface-border: #24324d;
+  --text-primary: #e2e8f0;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+}
+
+body {
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* Refined global Dark Mode mappings (dashboard, modals, review, SRS, library) */
+html.dark #setup-screen,
+html.dark #results-screen {
+  background-color: var(--surface-bg) !important;
+  color: var(--text-primary) !important;
+}
+
+html.dark #setup-screen aside,
+html.dark #setup-screen header,
+html.dark #setup-screen nav,
+html.dark #setup-screen .bg-white,
+html.dark #results-screen .bg-white,
+html.dark #interactive-review-screen,
+html.dark #interactive-review-screen .bg-white,
+html.dark #launch-test-modal > div,
+html.dark #tag-manager-modal > div,
+html.dark #quick-tag-modal > div,
+html.dark #chapter-import-modal > div,
+html.dark #chapter-edit-modal > div,
+html.dark #sync-modal > div,
+html.dark #srs-drill-modal > div,
+html.dark #app-input-modal > div,
+html.dark #app-confirm-modal > div,
+html.dark #global-search-modal > div,
+html.dark #custom-builder-modal > div,
+html.dark #quick-import-modal > div,
+html.dark #shortcuts-modal > div,
+html.dark #pause-modal > div,
+html.dark #submit-modal > div,
+html.dark #scratchpad-drawer,
+html.dark #exam-tools-popover {
+  background-color: var(--surface-card) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--surface-border) !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-50\/70,
+html.dark .bg-slate-50\/50,
+html.dark .bg-slate-100,
+html.dark .bg-gray-50,
+html.dark .bg-gray-100 {
+  background-color: var(--surface-subtle) !important;
+}
+
+html.dark .bg-slate-200,
+html.dark .bg-slate-200\/80 {
+  background-color: #1f2d49 !important;
+}
+
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-300,
+html.dark .border-gray-200,
+html.dark .border-gray-300,
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--surface-border) !important;
+}
+
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-gray-900,
+html.dark .text-gray-800 {
+  color: #f1f5f9 !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-gray-700 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-600,
+html.dark .text-slate-500,
+html.dark .text-gray-600,
+html.dark .text-gray-500 {
+  color: #94a3b8 !important;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark textarea,
+html.dark select {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+
+html.dark .bg-indigo-50,
+html.dark .bg-indigo-50\/70,
+html.dark .bg-indigo-50\/80 {
+  background-color: rgba(79, 70, 229, 0.16) !important;
+  border-color: rgba(129, 140, 248, 0.35) !important;
+}
+html.dark .text-indigo-950,
+html.dark .text-indigo-900,
+html.dark .text-indigo-800,
+html.dark .text-indigo-700 {
+  color: #c7d2fe !important;
+}
+
+html.dark .bg-blue-50,
+html.dark .bg-blue-50\/70,
+html.dark .bg-blue-50\/90,
+html.dark .bg-blue-50\/20 {
+  background-color: rgba(37, 99, 235, 0.14) !important;
+  border-color: rgba(96, 165, 250, 0.3) !important;
+}
+html.dark .text-blue-900,
+html.dark .text-blue-800 {
+  color: #bfdbfe !important;
+}
+
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/50 {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(52, 211, 153, 0.32) !important;
+}
+html.dark .text-emerald-950,
+html.dark .text-emerald-900,
+html.dark .text-emerald-800 {
+  color: #a7f3d0 !important;
+}
+
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/90 {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(251, 191, 36, 0.35) !important;
+}
+html.dark .text-amber-950,
+html.dark .text-amber-900,
+html.dark .text-amber-800 {
+  color: #fde68a !important;
+}
+
+html.dark .bg-red-50,
+html.dark .bg-red-50\/50,
+html.dark .bg-rose-50 {
+  background-color: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(248, 113, 113, 0.32) !important;
+}
+html.dark .from-rose-50 {
+  background-image: linear-gradient(135deg, rgba(225, 29, 72, 0.22), #111a2e) !important;
+  border-color: rgba(251, 113, 133, 0.35) !important;
+}
+html.dark .border-rose-200 {
+  border-color: rgba(251, 113, 133, 0.32) !important;
+}
+html.dark .border-indigo-200 {
+  border-color: rgba(129, 140, 248, 0.32) !important;
+}
+html.dark .border-emerald-200 {
+  border-color: rgba(52, 211, 153, 0.32) !important;
+}
+html.dark .border-amber-200,
+html.dark .border-amber-300 {
+  border-color: rgba(251, 191, 36, 0.35) !important;
+}
+html.dark .text-red-900,
+html.dark .text-red-800,
+html.dark .text-red-700,
+html.dark .text-rose-800,
+html.dark .text-rose-700,
+html.dark .text-rose-600 {
+  color: #fecaca !important;
+}
+html.dark .text-indigo-600 {
+  color: #a5b4fc !important;
+}
+html.dark .text-emerald-600 {
+  color: #6ee7b7 !important;
+}
+
+/* Optional dark exam portal (disabled when html.keep-light-exam is set) */
+html.dark:not(.keep-light-exam) #exam-shell,
+html.dark:not(.keep-light-exam) #exam-shell header,
+html.dark:not(.keep-light-exam) #exam-shell section,
+html.dark:not(.keep-light-exam) #exam-shell aside,
+html.dark:not(.keep-light-exam) #exam-shell #options-container label:not(.border-blue-600):not(.border-emerald-500):not(.border-red-500) {
+  background-color: var(--surface-card) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--surface-border) !important;
+}
+html.dark:not(.keep-light-exam) #exam-shell .bg-white {
+  background-color: #162138 !important;
+  color: #e2e8f0 !important;
+  border-color: #2b3c5c !important;
+}
+
+/* Restore authentic crisp white exam sheet when keep-light-exam is active */
+html.dark.keep-light-exam #exam-shell {
+  color-scheme: light;
+  background-color: #ffffff !important;
+  color: #1f2937 !important;
+}
+html.dark.keep-light-exam #exam-shell header,
+html.dark.keep-light-exam #exam-shell section,
+html.dark.keep-light-exam #exam-shell aside,
+html.dark.keep-light-exam #exam-shell .bg-white {
+  background-color: #ffffff !important;
+  color: #1f2937 !important;
+  border-color: #d1d5db !important;
+}
+html.dark.keep-light-exam #exam-shell .bg-gray-50,
+html.dark.keep-light-exam #exam-shell .bg-gray-100 {
+  background-color: #f3f4f6 !important;
+}
+html.dark.keep-light-exam #exam-shell .text-gray-900,
+html.dark.keep-light-exam #exam-shell .text-gray-800 {
+  color: #111827 !important;
+}
+html.dark.keep-light-exam #exam-shell .text-gray-700,
+html.dark.keep-light-exam #exam-shell .text-gray-600,
+html.dark.keep-light-exam #exam-shell .text-gray-500 {
+  color: #4b5563 !important;
+}
+html.dark.keep-light-exam #exam-shell .bg-amber-50 {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+}
+html.dark.keep-light-exam #exam-shell .text-amber-950,
+html.dark.keep-light-exam #exam-shell .text-amber-900 {
+  color: #451a03 !important;
+}
+html.dark.keep-light-exam #exam-shell .bg-blue-50,
+html.dark.keep-light-exam #exam-shell .bg-blue-50\/90 {
+  background-color: #eff6ff !important;
+  border-color: #93c5fd !important;
+}
+html.dark.keep-light-exam #exam-shell .text-blue-900,
+html.dark.keep-light-exam #exam-shell .text-blue-800 {
+  color: #1e3a8a !important;
+}
+
+/* Option strike-through elimination styling */
+.option-eliminated {
+  opacity: 0.48 !important;
+}
+.option-eliminated .opt-text-body {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+/* Zen Mode: hide timer & pace badges without touching Pause or Save & Exit */
+body.zen-mode #exam-timer-pill,
+body.zen-mode #q-spent-wrap {
+  display: none !important;
+}
+
+/* Clean custom card hover lift */
+.card-hover {
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.card-hover:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px -6px rgb(15 23 42 / 0.1);
+}
+
+/* Print Booklet Mode */
+@media print {
+  body.print-booklet-mode #setup-screen,
+  body.print-booklet-mode #exam-shell,
+  body.print-booklet-mode #results-screen,
+  body.print-booklet-mode #interactive-review-screen,
+  body.print-booklet-mode #sync-modal,
+  body.print-booklet-mode #srs-drill-modal,
+  body.print-booklet-mode #launch-test-modal,
+  body.print-booklet-mode #tag-manager-modal,
+  body.print-booklet-mode #quick-tag-modal,
+  body.print-booklet-mode #global-search-modal,
+  body.print-booklet-mode #custom-builder-modal,
+  body.print-booklet-mode #quick-import-modal,
+  body.print-booklet-mode #scratchpad-drawer,
+  body.print-booklet-mode #shortcuts-modal,
+  body.print-booklet-mode #toast-box {
+    display: none !important;
+  }
+  body.print-booklet-mode #print-booklet-root {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+  }
+  #print-booklet-root .booklet-card {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
 }

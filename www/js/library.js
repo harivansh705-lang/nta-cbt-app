@@ -288,9 +288,10 @@ window.AppLibrary = (() => {
           <button onclick="AppLibrary.setSubjectView('chapters')" class="px-3.5 py-1.5 rounded-lg transition ${subjectView === 'chapters' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">📖 Chapters</button>
           <button onclick="AppLibrary.setSubjectView('tags')" class="px-3.5 py-1.5 rounded-lg transition ${subjectView === 'tags' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏷 ${getSubjectMeta(activeSubjectId).name} Tags</button>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button onclick="AppTags.openTagManager()" class="px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold">🏷 Manage Tags</button>
-          ${subjectView === 'chapters' ? `<button onclick="AppLibrary.openAddChapter()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">+ Add Chapter</button>` : ''}
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button onclick="AppTools.openBuilder('${activeSubjectId}')" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-xs">🧩 Mix Builder</button>
+          <button onclick="AppTags.openTagManager()" class="px-3 py-1.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold">🏷 Tags</button>
+          ${subjectView === 'chapters' ? `<button onclick="AppLibrary.openAddChapter()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">+ Chapter</button>` : ''}
         </div>
       </div>
     ` : `
@@ -354,25 +355,32 @@ window.AppLibrary = (() => {
       const chTestIds = new Set(chTests.map(t => t.id));
       const chDraftCount = (drafts || []).filter(d => d.status === 'in_progress' && (chTestIds.has(d.sourceTestId || d.testId) || d.chapterId === ch.id)).length;
       const taggedCount = AppTags.getChapterTaggedRecords(ch.id).length;
+      const mastery = window.AppAnalytics ? AppAnalytics.computeChapterMastery(chTests, attempts) : null;
+      const accCls = mastery && mastery.acc !== null
+        ? (mastery.acc >= 75 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : mastery.acc >= 50 ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-red-50 text-red-700 border-red-200')
+        : '';
       const clsBadge = String(ch.classLevel) === '12'
         ? 'bg-purple-50 text-purple-700 border-purple-200'
         : 'bg-sky-50 text-sky-700 border-sky-200';
       const idxInAll = chapters.findIndex(x => x.id === ch.id);
 
       return `
-        <div class="group bg-white border border-slate-200 hover:border-indigo-300 rounded-2xl px-3.5 py-3 transition shadow-xs flex items-center justify-between gap-2">
+        <div class="group bg-white border border-slate-200 hover:border-indigo-300 rounded-2xl px-3.5 py-3 transition card-hover flex items-center justify-between gap-2">
           <button onclick="AppLibrary.openChapter('${ch.id}')" class="flex items-center gap-3 min-w-0 flex-1 text-left">
             <span class="w-8 h-8 rounded-xl bg-slate-100 group-hover:bg-indigo-50 text-slate-700 group-hover:text-indigo-700 font-extrabold text-xs flex items-center justify-center flex-none">${ch.chapterNo || '•'}</span>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="font-bold text-xs sm:text-sm text-slate-900 truncate">${window.escapeHtml(ch.name)}</span>
-                <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${clsBadge}">Class ${ch.classLevel || 11}</span>
-                ${chDraftCount > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">⏯ ${chDraftCount} to resume</span>` : ''}
+                <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${clsBadge}">Cls ${ch.classLevel || 11}</span>
+                ${mastery && mastery.acc !== null ? `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${accCls}">${mastery.acc}% acc</span>` : ''}
+                ${chDraftCount > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">⏯ ${chDraftCount} resume</span>` : ''}
               </div>
               <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
                 <span><strong class="text-slate-700">${chTests.length}</strong> ${chTests.length === 1 ? 'test' : 'tests'}</span>
-                ${taggedCount > 0 ? `<span class="text-indigo-600 font-semibold">• 🏷 ${taggedCount} tagged</span>` : ''}
+                ${mastery && mastery.total > 0 ? `<span>• ${mastery.correct + mastery.wrong}/${mastery.total} solved</span>` : ''}
+                ${taggedCount > 0 ? `<span class="text-indigo-600 font-semibold">• 🏷 ${taggedCount}</span>` : ''}
               </div>
+              ${mastery && mastery.total > 0 && window.AppAnalytics ? `<div class="mt-1.5 max-w-[220px]">${AppAnalytics.renderMasteryBarHtml(mastery, true)}</div>` : ''}
             </div>
           </button>
           <div class="flex items-center gap-1 flex-none">
@@ -495,6 +503,7 @@ window.AppLibrary = (() => {
     const bestScore = testAttempts.length
       ? testAttempts.reduce((best, a) => (!best || a.score > best.score ? a : best), null)
       : null;
+    const testMastery = window.AppAnalytics ? AppAnalytics.computeTestMastery(t, attempts) : null;
 
     const draftStripHtml = latestDraft ? (() => {
       const ds = getDraftProgressSummary(latestDraft);
@@ -557,7 +566,13 @@ window.AppLibrary = (() => {
         </div>
         ${draftRowsInAttempts}
         ${testAttempts.length === 0 && testDrafts.length === 0 ? `
-          <div class="text-center py-4 text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">No attempts yet. Launch Practice or Test Mode above!</div>
+          <div class="text-center py-4 px-3 bg-white rounded-xl border border-dashed border-slate-200 space-y-2">
+            <div class="text-xs text-slate-500">No attempts yet — jump straight in:</div>
+            <div class="flex items-center justify-center gap-2">
+              <button onclick="AppLibrary.quickLaunchTestMode('${t.id}', 'practice')" class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">⚡ Practice Now</button>
+              <button onclick="AppLibrary.quickLaunchTestMode('${t.id}', 'test')" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">🎯 Start Test</button>
+            </div>
+          </div>
         ` : testAttempts.map((a, idx) => {
           const isPractice = AppExam.normalizeMode(a.mode) === 'practice';
           const modeBadge = isPractice
@@ -590,7 +605,7 @@ window.AppLibrary = (() => {
     ` : '';
 
     return `
-      <div class="bg-white border ${latestDraft ? 'border-amber-300' : 'border-slate-200'} rounded-2xl shadow-xs overflow-hidden hover:border-indigo-300 transition">
+      <div class="bg-white border ${latestDraft ? 'border-amber-300' : 'border-slate-200'} rounded-2xl shadow-xs overflow-hidden card-hover hover:border-indigo-300 transition">
         <div class="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="min-w-0 flex-1">
             <button onclick="AppLibrary.openLaunchModal('${t.id}')" class="text-left block w-full group">
@@ -605,6 +620,16 @@ window.AppLibrary = (() => {
                 <span>${t.duration || 45} mins</span>
                 ${bestScore ? `<span>&bull;</span><span class="text-emerald-700 font-semibold">Best: ${bestScore.score}/${bestScore.maxScore} (${bestScore.accuracy}%)</span>` : ''}
               </div>
+              ${testMastery && testMastery.total > 0 && window.AppAnalytics ? `
+                <div class="mt-2 max-w-xs space-y-0.5">
+                  ${AppAnalytics.renderMasteryBarHtml(testMastery, true)}
+                  <div class="text-[10px] text-slate-500 font-semibold flex gap-2">
+                    <span class="text-emerald-700">${testMastery.correct}✓</span>
+                    <span class="text-red-600">${testMastery.wrong}✗</span>
+                    <span>${testMastery.unattempted} left</span>
+                  </div>
+                </div>
+              ` : ''}
             </button>
             <div class="mt-2 flex items-center gap-2 flex-wrap">
               <button onclick="AppLibrary.toggleTestAttempts('${t.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${isExpanded ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">
@@ -664,8 +689,9 @@ window.AppLibrary = (() => {
             <div class="text-xs font-extrabold text-slate-900">Strictly ${window.escapeHtml(ch.name)}</div>
             <div class="text-[11px] text-slate-500">Isolated to this chapter — never mixes questions from other chapters.</div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <button onclick="AppTags.openTagManager()" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">Manage Tags</button>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button onclick="AppLibrary.printChapterTaggedBooklet()" ${filtered.length === 0 ? 'disabled' : ''} class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-bold">🖨 Booklet</button>
+            <button onclick="AppTags.openTagManager()" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">Tags</button>
             <button onclick="AppLibrary.launchChapterTagged('practice')" ${filtered.length === 0 ? 'disabled' : ''} class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold">⚡ Practice (${filtered.length})</button>
             <button onclick="AppLibrary.launchChapterTagged('test')" ${filtered.length === 0 ? 'disabled' : ''} class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold">🎯 Test (${filtered.length})</button>
           </div>
@@ -731,6 +757,7 @@ window.AppLibrary = (() => {
             <p class="text-[11px] text-slate-500">Aggregated across all ${subj.name} chapters while keeping every question unique by sheet.</p>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
+            <button onclick="AppLibrary.printSubjectTaggedBooklet()" ${filtered.length === 0 ? 'disabled' : ''} class="px-3 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 rounded-xl text-xs font-bold">🖨 Booklet</button>
             <button onclick="AppLibrary.launchSubjectTagged('practice')" ${filtered.length === 0 ? 'disabled' : ''} class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-xl text-xs font-extrabold shadow-xs">⚡ Practice (${filtered.length})</button>
             <button onclick="AppLibrary.launchSubjectTagged('test')" ${filtered.length === 0 ? 'disabled' : ''} class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-extrabold shadow-xs">🎯 Test Mode (${filtered.length})</button>
           </div>
@@ -1413,6 +1440,73 @@ window.AppLibrary = (() => {
     });
   }
 
+  async function quickLaunchTestMode(testId, mode = 'test') {
+    const test = await AppDB.get('tests', testId);
+    if (!test || !Array.isArray(test.questions) || test.questions.length === 0) {
+      return window.showToast('Test has no questions.', 'warn');
+    }
+    const folders = await AppDB.getAll('folders');
+    const ch = folders.find(f => f.id === test.folderId) || null;
+    const subjectId = AppDB.getRootSubjectId(test.folderId, folders) || AppDB.resolveSubjectIdFromName(test.subject);
+    const subj = getSubjectMeta(subjectId);
+    AppExam.startTest({
+      questions: test.questions,
+      mode: mode === 'practice' ? 'practice' : 'test',
+      meta: {
+        id: test.id,
+        sourceTestId: test.id,
+        folderId: test.folderId,
+        subjectId,
+        chapterId: ch ? ch.id : test.folderId,
+        classLevel: ch ? ch.classLevel : null,
+        title: test.title,
+        subject: subj.id !== 'other' ? subj.name : (test.subject || 'General'),
+        duration: test.duration || 45,
+        mode: mode === 'practice' ? 'practice' : 'test',
+        filterLabel: 'All Questions'
+      }
+    });
+  }
+
+  async function printChapterTaggedBooklet() {
+    if (!activeChapterId || !window.AppTools) return;
+    const folders = await AppDB.getAll('folders');
+    const ch = folders.find(f => f.id === activeChapterId);
+    if (!ch) return;
+    const allRecs = AppTags.getChapterTaggedRecords(ch.id);
+    const recs = chapterTagFilter.size > 0
+      ? allRecs.filter(r => r.activeTagIds.some(id => chapterTagFilter.has(id)))
+      : allRecs;
+    const qs = await AppTags.hydrateQuestionRecords(recs);
+    const items = qs.map((q, idx) => ({
+      question: q,
+      sourceTitle: recs[idx]?.sourceTitle || '',
+      metaLabel: (recs[idx]?.activeTagIds || []).map(id => AppTags.getTagById(id)?.name).filter(Boolean).join(', ')
+    }));
+    AppTools.printBooklet(`${ch.chapterNo ? ch.chapterNo + '. ' : ''}${ch.name} — Tagged Booklet`, items);
+  }
+
+  async function printSubjectTaggedBooklet() {
+    if (!window.AppTools) return;
+    const folders = await AppDB.getAll('folders');
+    const subj = getSubjectMeta(activeSubjectId);
+    const allRecs = AppTags.getSubjectTaggedRecords(activeSubjectId, {
+      classFilter: subjectTagClass,
+      chapterFilterIds: subjectTagChapters,
+      folders
+    });
+    const recs = subjectTagFilter.size > 0
+      ? allRecs.filter(r => r.activeTagIds.some(id => subjectTagFilter.has(id)))
+      : allRecs;
+    const qs = await AppTags.hydrateQuestionRecords(recs);
+    const items = qs.map((q, idx) => ({
+      question: q,
+      sourceTitle: recs[idx]?.sourceTitle || '',
+      metaLabel: (recs[idx]?.activeTagIds || []).map(id => AppTags.getTagById(id)?.name).filter(Boolean).join(', ')
+    }));
+    AppTools.printBooklet(`${subj.name} — Tagged Revision Booklet`, items);
+  }
+
   // ---------------- STATE SETTERS ----------------
   function selectSubject(id) { activeSubjectId = id; activeChapterId = null; subjectView = 'chapters'; render(); }
   function setSubjectView(v) { subjectView = v; render(); }
@@ -1459,8 +1553,11 @@ window.AppLibrary = (() => {
     resumeLaunchDraft,
     discardLaunchDraft,
     confirmLaunchTest,
+    quickLaunchTestMode,
     launchChapterTagged,
     launchSubjectTagged,
+    printChapterTaggedBooklet,
+    printSubjectTaggedBooklet,
     renameAttempt,
     openAddChapter,
     openEditChapter,

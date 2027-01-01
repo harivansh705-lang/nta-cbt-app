@@ -19,7 +19,15 @@ window.AppSync = (() => {
     } catch (e) {}
   }
 
-  async function afterMergeRefresh() {
+  async function afterMergeRefresh(markSynced = true) {
+    if (markSynced && window.AppDB && AppDB.saveSettings) {
+      AppDB.saveSettings({ lastSyncedAt: new Date().toISOString() });
+    }
+    try {
+      if (window.AppTheme && typeof window.AppTheme.updateSyncIndicator === 'function') {
+        window.AppTheme.updateSyncIndicator();
+      }
+    } catch (e) {}
     try {
       if (window.AppTags && typeof window.AppTags.refreshCache === 'function') {
         await window.AppTags.refreshCache();

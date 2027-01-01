@@ -53,8 +53,6 @@ window.showToast = function(msg, type = 'info') {
 };
 
 window.AppUI = (() => {
-  let activeFolderFilter = 'all';
-  let collapsedFolders = new Set();
   let mistakeFilter = 'all';
   let deferredInstallPrompt = null;
 
@@ -114,21 +112,30 @@ window.AppUI = (() => {
 
   function loadSettingsInputs() {
     const cfg = AppDB.getSettings();
-    document.getElementById('candidate-name-input').value = cfg.candidateName || 'CANDIDATE 101';
-    document.getElementById('set-pace-target').value = cfg.paceTargetSec || 60;
-    document.getElementById('set-auto-srs-wrong').checked = cfg.autoEnrollWrongSrs !== false;
-    document.getElementById('set-auto-srs-slow').checked = !!cfg.autoEnrollSlowSrs;
-    document.getElementById('set-srs-again-mins').value = cfg.srsAgainMins || 10;
-    document.getElementById('set-srs-hard-days').value = cfg.srsHardDays || 3;
-    document.getElementById('set-srs-good-days').value = cfg.srsGoodDays || 7;
-    document.getElementById('set-srs-easy-days').value = cfg.srsEasyDays || 15;
-    document.getElementById('set-srs-ease-mult').value = cfg.srsEaseMult || 2.3;
-    document.getElementById('set-srs-max-days').value = cfg.srsMaxDays || 60;
-    document.getElementById('set-gemini-key').value = cfg.geminiApiKey || '';
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+    setVal('candidate-name-input', cfg.candidateName || 'CANDIDATE 101');
+    setVal('set-pace-target', cfg.paceTargetSec || 60);
+    setChk('set-auto-srs-wrong', cfg.autoEnrollWrongSrs !== false);
+    setChk('set-auto-srs-slow', !!cfg.autoEnrollSlowSrs);
+    setVal('set-srs-again-mins', cfg.srsAgainMins || 10);
+    setVal('set-srs-hard-days', cfg.srsHardDays || 3);
+    setVal('set-srs-good-days', cfg.srsGoodDays || 7);
+    setVal('set-srs-easy-days', cfg.srsEasyDays || 15);
+    setVal('set-srs-ease-mult', cfg.srsEaseMult || 2.3);
+    setVal('set-srs-max-days', cfg.srsMaxDays || 60);
+    setVal('set-srs-algo', cfg.srsAlgorithm || 'classic');
+    setVal('set-srs-daily-cap', cfg.srsDailyCap || 0);
+    setVal('set-neet-date', cfg.neetExamDate || '2027-05-02');
+    setVal('set-daily-goal', cfg.dailyGoalQs || 60);
+    setVal('set-theme-select', (window.AppTheme && AppTheme.getTheme()) || cfg.theme || 'light');
+    setChk('set-keep-light-exam', cfg.keepLightExam !== false);
+    setVal('set-gemini-key', cfg.geminiApiKey || '');
   }
 
   async function init() {
     await AppDB.ensureDefaultFolders();
+    if (window.AppTheme) AppTheme.init();
     if (window.AppTags) await AppTags.refreshCache();
     loadSettingsInputs();
 
@@ -140,7 +147,20 @@ window.AppUI = (() => {
       });
     }
 
-    AppExam.checkExistingSession();
+    // Global Ctrl/Cmd + K shortcut for offline question search
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (window.AppTools) AppTools.openSearch();
+      } else if (e.key === 'Escape') {
+        if (window.AppTools) {
+          AppTools.closeSearch();
+          AppTools.closeShortcuts();
+        }
+      }
+    });
+
+    await AppExam.checkExistingSession();
     AppSync.initElectronSyncListener();
     await AppSync.refreshSyncModalUI();
     await refreshAllDashboardViews();
@@ -263,9 +283,13 @@ window.AppUI = (() => {
   window.refreshAllDashboardViews = refreshAllDashboardViews;
 
   async function renderHomeOverview() {
+    const folders = await AppDB.getAll('folders');
     const tests = await AppDB.getAll('tests');
     const attempts = (await AppDB.getAll('attempts')).sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+    const drafts = AppDB.getActiveDrafts ? await AppDB.getActiveDrafts() : [];
+    const srsAll = await AppDB.getAll('srs');
     const due = await AppSRS.getDueCards();
+    const cfg = AppDB.getSettings();
 
     const avgAcc = attempts.length
       ? Math.round(attempts.reduce((s, a) => s + (a.accuracy || 0), 0) / attempts.length)
@@ -277,13 +301,67 @@ window.AppUI = (() => {
     document.getElementById('kpi-srs-due').innerText = due.length;
     document.getElementById('top-srs-due-count').innerText = due.length;
 
+    // NEET Countdown, Daily Goal & Streak Heatmap
+    if (window.AppAnalytics) {
+      const daysLeft = AppAnalytics.getDaysToNeet(cfg.neetExamDate || '2027-05-02');
+      const daysEl = document.getElementById('home-neet-days');
+      if (daysEl) daysEl.innerText = daysLeft !== null ? (daysLeft >= 0 ? daysLeft : 0) : '—';
+      const dateLbl = document.getElementById('home-neet-date-label');
+      if (dateLbl) dateLbl.innerText = cfg.neetExamDate ? `Target: ${new Date(cfg.neetExamDate + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : 'Set date in Settings';
+
+      const goal = Math.max(10, parseInt(cfg.dailyGoalQs, 10) || 60);
+      const activity = AppAnalytics.computeStudyActivity(attempts, drafts, srsAll);
+      const pct = Math.min(100, Math.round((activity.todayCount / goal) * 100));
+      const gTxt = document.getElementById('home-daily-goal-text');
+      const gBar = document.getElementById('home-daily-goal-bar');
+      const sEl = document.getElementById('home-streak-days');
+      const hEl = document.getElementById('home-heatmap-grid');
+      if (gTxt) gTxt.innerText = `${activity.todayCount} / ${goal} Qs (${pct}%)`;
+      if (gBar) gBar.style.width = `${pct}%`;
+      if (sEl) sEl.innerText = `${activity.streak} day${activity.streak === 1 ? '' : 's'}`;
+      if (hEl) hEl.innerHTML = AppAnalytics.renderActivityHeatmapHtml(activity.cells, goal);
+
+      // Score & Accuracy Trend chart on Home
+      const trendEl = document.getElementById('home-trend-chart');
+      if (trendEl) trendEl.innerHTML = AppAnalytics.renderTrendSvg(attempts);
+
+      // Weakest Chapters card (top 3 lowest accuracy chapters with at least 1 solved question)
+      const weakEl = document.getElementById('home-weak-chapters');
+      if (weakEl) {
+        const chStats = [];
+        for (const f of folders) {
+          if (!f.isChapter || f.deletedAt) continue;
+          const chTests = tests.filter(t => t.folderId === f.id);
+          if (chTests.length === 0) continue;
+          const m = AppAnalytics.computeChapterMastery(chTests, attempts);
+          if (m.acc !== null && m.acc < 85) {
+            chStats.push({ ch: f, m });
+          }
+        }
+        chStats.sort((a, b) => a.m.acc - b.m.acc);
+        if (chStats.length === 0) {
+          weakEl.innerHTML = `<div class="text-xs text-slate-500 py-3 text-center">Take a chapter test to surface weak chapters automatically.</div>`;
+        } else {
+          weakEl.innerHTML = chStats.slice(0, 3).map(({ ch, m }) => `
+            <button onclick="AppUI.openWeakChapter('${ch.parentId}', '${ch.id}')" class="w-full text-left p-2.5 rounded-xl border border-slate-200 hover:border-rose-300 bg-slate-50/70 transition space-y-1">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-slate-800 truncate">${ch.chapterNo ? `${ch.chapterNo}. ` : ''}${window.escapeHtml(ch.name)}</span>
+                <span class="font-extrabold flex-none ${m.acc < 50 ? 'text-red-600' : 'text-amber-700'}">${m.acc}%</span>
+              </div>
+              ${AppAnalytics.renderMasteryBarHtml(m, true)}
+            </button>
+          `).join('');
+        }
+      }
+    }
+
     const recEl = document.getElementById('home-recent-list');
     if (recEl) {
       if (attempts.length === 0) {
         recEl.innerHTML = `
           <div class="text-center py-6 text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
             <div class="font-bold text-slate-700 mb-1">No exams taken yet</div>
-            <div>Import a JSON/TXT paper or tap <strong>Load 3-Q Demo</strong> to start your first test.</div>
+            <div>Tap <strong>+ Import Paper</strong> or open <strong>Library</strong> to start your first test.</div>
           </div>`;
       } else {
         recEl.innerHTML = attempts.slice(0, 4).map(a => `
@@ -302,7 +380,28 @@ window.AppUI = (() => {
     }
   }
 
-  // ---------------- ANKI NESTED FOLDERS TREE ----------------
+  function openWeakChapter(subjectId, chapterId) {
+    switchDashTab('bank');
+    if (window.AppLibrary) {
+      if (subjectId) AppLibrary.selectSubject(subjectId);
+      AppLibrary.openChapter(chapterId);
+    }
+  }
+
+  function openQuickImportModal() {
+    document.getElementById('quick-import-modal')?.classList.remove('hidden');
+  }
+
+  function closeQuickImportModal() {
+    document.getElementById('quick-import-modal')?.classList.add('hidden');
+  }
+
+  function openTrashFromSettings() {
+    closeSyncModal();
+    switchDashTab('trash');
+  }
+
+  // ---------------- FOLDER SELECT HELPERS ----------------
   function buildFolderTreeList(folders, parentId = null, depth = 0, visited = new Set()) {
     const children = folders
       .filter(f => (f.parentId || null) === parentId && !visited.has(f.id))
@@ -330,74 +429,6 @@ window.AppUI = (() => {
       ).join('');
       if (prev && folders.some(f => f.id === prev)) sel.value = prev;
     }
-  }
-
-  function createNewFolder(parentId = null) {
-    openInputModal({
-      title: parentId ? 'Create Nested Sub-Folder' : 'Create Root Folder',
-      label: parentId ? 'Sub-Folder Name' : 'Folder Name',
-      placeholder: parentId ? 'e.g. Mechanics, Rotational Motion' : 'e.g. Physics, Allen Mocks',
-      defaultValue: '',
-      confirmText: 'Create Folder',
-      onConfirm: async (name) => {
-        const newId = 'fld_' + Date.now();
-        await AppDB.put('folders', {
-          id: newId,
-          name,
-          parentId: parentId || null,
-          updatedAt: new Date().toISOString()
-        });
-        if (parentId) collapsedFolders.delete(parentId);
-        activeFolderFilter = newId;
-        await refreshAllDashboardViews();
-        window.showToast(`Created "${name}"!`, 'success');
-      }
-    });
-  }
-
-  async function renameFolder(id) {
-    const folder = await AppDB.get('folders', id);
-    if (!folder) return;
-    openInputModal({
-      title: 'Rename Folder',
-      label: 'New Folder Name',
-      placeholder: 'Enter folder name',
-      defaultValue: folder.name,
-      confirmText: 'Rename',
-      onConfirm: async (name) => {
-        folder.name = name;
-        folder.updatedAt = new Date().toISOString();
-        await AppDB.put('folders', folder);
-        await refreshAllDashboardViews();
-        window.showToast(`Renamed to "${name}"`, 'success');
-      }
-    });
-  }
-
-  function deleteFolder(id) {
-    openConfirmModal({
-      title: 'Move Folder to Trash?',
-      message: 'This folder will move to the Trash bin (recoverable anytime). Tests inside remain safe under "All Tests".',
-      confirmText: 'Move to Trash',
-      danger: true,
-      onConfirm: async () => {
-        await AppDB.softDelete('folders', id);
-        if (activeFolderFilter === id) activeFolderFilter = 'all';
-        await refreshAllDashboardViews();
-        window.showToast('Folder moved to Trash.', 'info');
-      }
-    });
-  }
-
-  function toggleFolderCollapse(id) {
-    if (collapsedFolders.has(id)) collapsedFolders.delete(id);
-    else collapsedFolders.add(id);
-    renderFoldersAndTests();
-  }
-
-  function selectFolderFilter(folderId) {
-    activeFolderFilter = folderId;
-    renderFoldersAndTests();
   }
 
   async function moveTestToFolder(testId, newFolderId) {
@@ -535,44 +566,6 @@ window.AppUI = (() => {
     }
   }
 
-  // ---------------- RENDER NESTED ANKI FOLDERS & TESTS ----------------
-  function renderFolderNodesHtml(folders, tests, parentId = null, depth = 0) {
-    const children = folders
-      .filter(f => (f.parentId || null) === parentId)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    if (children.length === 0) return '';
-
-    return children.map(f => {
-      const subChildren = folders.filter(x => x.parentId === f.id);
-      const hasKids = subChildren.length > 0;
-      const isCollapsed = collapsedFolders.has(f.id);
-      const descIds = AppDB.getDescendantFolderIds(f.id, folders);
-      const cnt = tests.filter(t => descIds.has(t.folderId)).length;
-      const isActive = activeFolderFilter === f.id;
-
-      return `
-        <div class="space-y-1">
-          <div style="margin-left:${depth * 16}px" class="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-xl border text-xs transition ${isActive ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'}">
-            <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              ${hasKids
-                ? `<button onclick="AppUI.toggleFolderCollapse('${f.id}')" class="w-5 h-5 flex items-center justify-center rounded hover:bg-black/10 font-bold text-[10px]">${isCollapsed ? '▸' : '▾'}</button>`
-                : `<span class="w-5 text-center opacity-40 text-[10px]">•</span>`}
-              <button onclick="AppUI.selectFolderFilter('${f.id}')" class="flex-1 text-left truncate font-bold">
-                📁 ${window.escapeHtml(f.name)} <span class="opacity-75 font-semibold">(${cnt})</span>
-              </button>
-            </div>
-            <div class="flex items-center gap-1 flex-none">
-              <button onclick="AppUI.createNewFolder('${f.id}')" title="Add nested sub-folder" class="px-1.5 py-0.5 rounded text-[10px] font-bold ${isActive ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700'}">+ Sub</button>
-              <button onclick="AppUI.renameFolder('${f.id}')" title="Rename folder" class="px-1.5 py-0.5 rounded text-[10px] opacity-75 hover:opacity-100">✎</button>
-              <button onclick="AppUI.deleteFolder('${f.id}')" title="Move folder to Trash" class="px-1.5 py-0.5 rounded text-xs opacity-75 hover:opacity-100 hover:text-red-400">&times;</button>
-            </div>
-          </div>
-          ${(!isCollapsed && hasKids) ? renderFolderNodesHtml(folders, tests, f.id, depth + 1) : ''}
-        </div>
-      `;
-    }).join('');
-  }
-
   async function renderFoldersAndTests() {
     if (window.AppLibrary && typeof window.AppLibrary.render === 'function') {
       await window.AppLibrary.render();
@@ -602,6 +595,26 @@ window.AppUI = (() => {
       : [];
     const badge = document.getElementById('history-count-badge');
     if (badge) badge.innerText = attempts.length + (drafts.length > 0 ? `+${drafts.length}` : '');
+
+    const hdrEl = document.getElementById('history-analytics-header');
+    if (hdrEl && window.AppAnalytics) {
+      const errAgg = AppAnalytics.aggregateErrorReasons(attempts);
+      const errPills = errAgg.total > 0
+        ? AppAnalytics.ERROR_REASONS.filter(er => errAgg.counts[er.id] > 0)
+            .map(er => `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${er.bg}">${er.label}: ${errAgg.counts[er.id]}</span>`).join('')
+        : `<span class="text-[11px] text-slate-500">Tag missed questions inside any Scorecard to track error patterns.</span>`;
+      hdrEl.innerHTML = attempts.length > 0 ? `
+        <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs space-y-3">
+          <div class="font-extrabold text-xs sm:text-sm text-slate-900">📈 Overall Score &amp; Accuracy Trend</div>
+          ${AppAnalytics.renderTrendSvg(attempts)}
+          <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+            <span class="text-[10px] font-extrabold text-slate-500 uppercase mr-1">Error Patterns:</span>
+            ${errPills}
+          </div>
+        </div>
+      ` : '';
+    }
+
     const listEl = document.getElementById('attempt-history-list');
     if (!listEl) return;
 
@@ -892,17 +905,36 @@ window.AppUI = (() => {
     });
   }
 
+  function printMistakeBooklet() {
+    if (!window.AppTools) return;
+    const items = (window._mistakeCache || []).map(it => ({
+      question: it.q,
+      sourceTitle: `${it.att.subject} • ${it.att.testTitle} (Q${it.idx + 1})`,
+      metaLabel: `${it.isStarred ? '★ ' : ''}${it.isWrong ? 'Wrong' : 'Review'}`,
+      note: it.note || ''
+    }));
+    AppTools.printBooklet('Mistake & Revision Booklet', items);
+  }
+
   function saveAppSettings() {
-    const paceTargetSec = Math.max(15, parseInt(document.getElementById('set-pace-target').value, 10) || 60);
-    const autoEnrollWrongSrs = document.getElementById('set-auto-srs-wrong').checked;
-    const autoEnrollSlowSrs = document.getElementById('set-auto-srs-slow').checked;
-    const srsAgainMins = Math.max(1, parseInt(document.getElementById('set-srs-again-mins').value, 10) || 10);
-    const srsHardDays = Math.max(1, parseInt(document.getElementById('set-srs-hard-days').value, 10) || 3);
-    const srsGoodDays = Math.max(1, parseInt(document.getElementById('set-srs-good-days').value, 10) || 7);
-    const srsEasyDays = Math.max(1, parseInt(document.getElementById('set-srs-easy-days').value, 10) || 15);
-    const srsEaseMult = Math.max(1.2, parseFloat(document.getElementById('set-srs-ease-mult').value) || 2.3);
-    const srsMaxDays = Math.max(7, parseInt(document.getElementById('set-srs-max-days').value, 10) || 60);
-    const geminiApiKey = document.getElementById('set-gemini-key').value.trim();
+    const getVal = (id, fallback) => { const el = document.getElementById(id); return el ? el.value : fallback; };
+    const getChk = (id, fallback) => { const el = document.getElementById(id); return el ? el.checked : fallback; };
+    const paceTargetSec = Math.max(15, parseInt(getVal('set-pace-target', 60), 10) || 60);
+    const autoEnrollWrongSrs = getChk('set-auto-srs-wrong', true);
+    const autoEnrollSlowSrs = getChk('set-auto-srs-slow', false);
+    const srsAgainMins = Math.max(1, parseInt(getVal('set-srs-again-mins', 10), 10) || 10);
+    const srsHardDays = Math.max(1, parseInt(getVal('set-srs-hard-days', 3), 10) || 3);
+    const srsGoodDays = Math.max(1, parseInt(getVal('set-srs-good-days', 7), 10) || 7);
+    const srsEasyDays = Math.max(1, parseInt(getVal('set-srs-easy-days', 15), 10) || 15);
+    const srsEaseMult = Math.max(1.2, parseFloat(getVal('set-srs-ease-mult', 2.3)) || 2.3);
+    const srsMaxDays = Math.max(7, parseInt(getVal('set-srs-max-days', 60), 10) || 60);
+    const srsAlgorithm = getVal('set-srs-algo', 'classic') === 'fsrs' ? 'fsrs' : 'classic';
+    const srsDailyCap = Math.max(0, parseInt(getVal('set-srs-daily-cap', 0), 10) || 0);
+    const neetExamDate = String(getVal('set-neet-date', '2027-05-02')).trim();
+    const dailyGoalQs = Math.max(10, parseInt(getVal('set-daily-goal', 60), 10) || 60);
+    const theme = getVal('set-theme-select', 'light') === 'dark' ? 'dark' : 'light';
+    const keepLightExam = getChk('set-keep-light-exam', true);
+    const geminiApiKey = String(getVal('set-gemini-key', '')).trim();
 
     AppDB.saveSettings({
       paceTargetSec,
@@ -914,10 +946,21 @@ window.AppUI = (() => {
       srsEasyDays,
       srsEaseMult,
       srsMaxDays,
+      srsAlgorithm,
+      srsDailyCap,
+      neetExamDate,
+      dailyGoalQs,
+      theme,
+      keepLightExam,
       geminiApiKey
     });
+    if (window.AppTheme) {
+      AppTheme.setTheme(theme);
+      AppTheme.setKeepLightExam(keepLightExam);
+    }
     AppSRS.refreshSrsDashboard();
-    window.showToast('Anki SRS intervals & preferences saved!', 'success');
+    renderHomeOverview();
+    window.showToast('Preferences, goals & SRS settings saved!', 'success');
   }
 
   function returnToDashboard(tab = 'bank') {
@@ -938,11 +981,10 @@ window.AppUI = (() => {
     openConfirmModal,
     closeConfirmModal,
     submitConfirmModal,
-    createNewFolder,
-    renameFolder,
-    deleteFolder,
-    toggleFolderCollapse,
-    selectFolderFilter,
+    openWeakChapter,
+    openQuickImportModal,
+    closeQuickImportModal,
+    openTrashFromSettings,
     moveTestToFolder,
     handleFileUpload,
     loadFromTextarea,
@@ -954,6 +996,7 @@ window.AppUI = (() => {
     enrollMistakeToSrs,
     copyMistakeForGemini,
     drillAllMistakes,
+    printMistakeBooklet,
     trashItem,
     restoreTrashed,
     hardDeleteTrashed,

@@ -51,6 +51,9 @@ window.AppExam = (() => {
     notes: {},
     srsFlags: {},
     tutorChecked: {},
+    eliminated: {},
+    answerChanges: [],
+    errorReasons: {},
     candidate: 'CANDIDATE 101',
     meta: null
   };
@@ -402,6 +405,9 @@ window.AppExam = (() => {
       notes: {},
       srsFlags: {},
       tutorChecked: {},
+      eliminated: {},
+      answerChanges: [],
+      errorReasons: {},
       candidate,
       meta: finalMeta
     };
@@ -443,6 +449,9 @@ window.AppExam = (() => {
       notes: { ...state.notes },
       srsFlags: { ...state.srsFlags },
       tutorChecked: { ...state.tutorChecked },
+      eliminated: { ...(state.eliminated || {}) },
+      answerChanges: Array.isArray(state.answerChanges) ? [...state.answerChanges] : [],
+      errorReasons: { ...(state.errorReasons || {}) },
       questionKeys: QUESTIONS_DATA.map((q, i) => (q._meta && q._meta.qKey) || AppDB.makeQuestionKey(sourceTestId || ACTIVE_META.id, i, q.text)),
       questions: QUESTIONS_DATA,
       candidate: state.candidate,
@@ -489,6 +498,9 @@ window.AppExam = (() => {
         notes: { ...(draft.notes || {}) },
         srsFlags: { ...(draft.srsFlags || {}) },
         tutorChecked: { ...(draft.tutorChecked || {}) },
+        eliminated: { ...(draft.eliminated || {}) },
+        answerChanges: Array.isArray(draft.answerChanges) ? [...draft.answerChanges] : [],
+        errorReasons: { ...(draft.errorReasons || {}) },
         candidate: draft.candidate || AppDB.getSettings().candidateName || 'CANDIDATE 101',
         meta: { ...ACTIVE_META }
       };
@@ -851,21 +863,24 @@ window.AppExam = (() => {
     const qTextEl = document.getElementById('question-text');
     qTextEl.innerHTML = qTextHtml;
 
-    // Options
+    // Options (with Elimination / Strike-through on right-click or ⊘ button)
     let opts = document.getElementById('options-container');
     opts.innerHTML = '';
     const practiceRevealed = (isPractice && state.tutorChecked[idx]);
+    const elimList = (state.eliminated && Array.isArray(state.eliminated[idx])) ? state.eliminated[idx] : [];
 
     q.options.forEach((opt, i) => {
       let isSel = state.ans[idx] === i;
+      let isElim = elimList.includes(i);
       let style = isSel ? 'bg-blue-50 border-blue-600 ring-1 ring-blue-600 shadow-sm' : 'bg-white hover:bg-gray-50 border-gray-300';
       if (practiceRevealed) {
         if (i === q.correct) style = 'bg-emerald-50 border-emerald-500 ring-1 ring-emerald-500';
         else if (isSel && i !== q.correct) style = 'bg-red-50 border-red-500 ring-1 ring-red-500';
       }
       let l = document.createElement('label');
-      l.className = `flex items-center p-2.5 sm:p-3.5 border rounded-lg cursor-pointer ${style}`;
-      l.innerHTML = `<input type="radio" name="opt" ${isSel ? 'checked' : ''} onchange="AppExam.selectOption(${i})" class="mr-2.5 sm:mr-3 w-4 h-4 text-blue-600 cursor-pointer flex-none"><span class="font-bold mr-2 text-xs sm:text-sm text-gray-600 flex-none">(${i + 1})</span> <span class="flex-1 text-sm sm:text-base font-medium min-w-0">${opt}</span>`;
+      l.className = `flex items-center p-2.5 sm:p-3.5 border rounded-xl cursor-pointer transition ${style} ${isElim ? 'option-eliminated' : ''}`;
+      l.oncontextmenu = (ev) => { ev.preventDefault(); toggleEliminateOption(i); };
+      l.innerHTML = `<input type="radio" name="opt" ${isSel ? 'checked' : ''} onchange="AppExam.selectOption(${i})" class="mr-2.5 sm:mr-3 w-4 h-4 text-blue-600 cursor-pointer flex-none"><span class="font-bold mr-2 text-xs sm:text-sm text-gray-600 flex-none">(${i + 1})</span> <span class="opt-text-body flex-1 text-sm sm:text-base font-medium min-w-0">${opt}</span><button type="button" onclick="AppExam.toggleEliminateOption(${i}, event)" title="Strike out / eliminate option" class="ml-2 px-1.5 py-0.5 rounded-md text-xs font-bold flex-none transition ${isElim ? 'bg-slate-800 text-white' : 'text-gray-400 hover:bg-gray-200 hover:text-gray-700'}">⊘</button>`;
       opts.appendChild(l);
     });
 
@@ -900,7 +915,34 @@ window.AppExam = (() => {
     saveSession({ forceIdb: true });
   }
 
+  function toggleEliminateOption(i, ev) {
+    if (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    state.eliminated = state.eliminated || {};
+    const curArr = Array.isArray(state.eliminated[state.cur]) ? [...state.eliminated[state.cur]] : [];
+    const pos = curArr.indexOf(i);
+    if (pos >= 0) curArr.splice(pos, 1);
+    else curArr.push(i);
+    state.eliminated[state.cur] = curArr;
+    loadQ(state.cur);
+  }
+
+  function toggleToolsPopover() {
+    document.getElementById('exam-tools-popover')?.classList.toggle('hidden');
+  }
+
+  function closeToolsPopover() {
+    document.getElementById('exam-tools-popover')?.classList.add('hidden');
+  }
+
   function selectOption(i) {
+    const prev = state.ans[state.cur];
+    if (prev !== undefined && prev !== i) {
+      state.answerChanges = Array.isArray(state.answerChanges) ? state.answerChanges : [];
+      state.answerChanges.push({ qIdx: state.cur, from: prev, to: i, at: Date.now() });
+    }
     state.ans[state.cur] = i;
     state.stat[state.cur] = 'answered';
     if (normalizeMode(ACTIVE_META.mode) === 'practice') {
@@ -1086,6 +1128,9 @@ window.AppExam = (() => {
       stars: { ...state.stars },
       notes: { ...state.notes },
       srsFlags: { ...state.srsFlags },
+      eliminated: { ...(state.eliminated || {}) },
+      answerChanges: Array.isArray(state.answerChanges) ? [...state.answerChanges] : [],
+      errorReasons: { ...(state.errorReasons || {}) },
       questionKeys: QUESTIONS_DATA.map((q, i) => (q._meta && q._meta.qKey) || AppDB.makeQuestionKey(sourceTestId || ACTIVE_META.id, i, q.text)),
       questions: QUESTIONS_DATA
     };
@@ -1217,6 +1262,18 @@ window.AppExam = (() => {
           <div class="text-sm text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-lg shadow-sm">
             <b class="flex items-center gap-1.5 mb-1 text-amber-800">⚡ Solution / Explanation:</b> ${q.solution}
           </div>
+          ${(cardCat !== 'correct' && window.AppAnalytics) ? (() => {
+            const curReason = (rec.errorReasons && rec.errorReasons[i]) || '';
+            return `
+              <div class="mt-2.5 flex flex-wrap items-center gap-1.5 print-hide">
+                <span class="text-[10px] font-bold text-slate-500 uppercase mr-1">Why missed?</span>
+                ${AppAnalytics.ERROR_REASONS.map(er => {
+                  const active = curReason === er.id;
+                  return `<button type="button" onclick="AppExam.setErrorReason(${i}, '${er.id}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${active ? 'bg-slate-900 text-white border-slate-900' : er.bg + ' hover:opacity-80'}">${er.label}</button>`;
+                }).join('')}
+              </div>
+            `;
+          })() : ''}
         </div>
       `;
     });
@@ -1259,7 +1316,75 @@ window.AppExam = (() => {
     document.getElementById('rev-cnt-skipped').innerText = reviewData.skipped.length;
     document.getElementById('rev-cnt-starred').innerText = reviewData.starred.length;
 
+    renderDeepAnalyticsPanel(rec);
     if (window.renderMath) window.renderMath(solEl);
+  }
+
+  async function renderDeepAnalyticsPanel(rec) {
+    const el = document.getElementById('scorecard-deep-analytics');
+    if (!el || !window.AppAnalytics) return;
+    const paceSec = AppDB.getSettings().paceTargetSec || 60;
+    const matrixHtml = AppAnalytics.renderTimeMatrixHtml(rec, paceSec);
+    const flips = AppAnalytics.computeAnswerFlipImpact(rec);
+    const allAttempts = await AppDB.getAll('attempts');
+    const movement = AppAnalytics.computeMovementComparison(rec, allAttempts);
+    const errAgg = AppAnalytics.aggregateErrorReasons([rec]);
+
+    const flipsHtml = flips.total > 0 ? `
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span class="font-extrabold text-slate-800">Option Changes (${flips.total}):</span>
+          <span class="ml-1.5 text-emerald-700 font-bold">+${flips.wToR} W→R</span>
+          <span class="ml-1.5 text-red-600 font-bold">${flips.rToW} R→W</span>
+          ${flips.wToW > 0 ? `<span class="ml-1.5 text-slate-500">${flips.wToW} W→W</span>` : ''}
+        </div>
+        <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold ${flips.netMarks >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">Net ${flips.netMarks >= 0 ? '+' : ''}${flips.netMarks} marks</span>
+      </div>
+    ` : '';
+
+    const moveHtml = movement ? `
+      <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs space-y-1.5">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <span class="font-extrabold text-indigo-950">Movement vs "${window.escapeHtml(movement.priorName)}"</span>
+          <span class="px-2 py-0.5 rounded-full font-extrabold text-[11px] ${movement.scoreDelta >= 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}">${movement.scoreDelta >= 0 ? '+' : ''}${movement.scoreDelta} marks</span>
+        </div>
+        <div class="flex flex-wrap gap-2 text-[11px] font-bold">
+          <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Wrong → Right: ${movement.fixed}</span>
+          <span class="px-2 py-0.5 rounded bg-red-100 text-red-800">Right → Wrong: ${movement.regressed}</span>
+          <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800">Skipped → Right: ${movement.skipToRight}</span>
+          <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700">Still Wrong: ${movement.stayedWrong}</span>
+        </div>
+      </div>
+    ` : '';
+
+    const errHtml = errAgg.total > 0 ? `
+      <div class="flex flex-wrap items-center gap-1.5 pt-1">
+        <span class="text-[10px] font-bold text-slate-500 uppercase">Error Breakdown:</span>
+        ${AppAnalytics.ERROR_REASONS.filter(er => errAgg.counts[er.id] > 0).map(er =>
+          `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${er.bg}">${er.label}: ${errAgg.counts[er.id]}</span>`
+        ).join('')}
+      </div>
+    ` : '';
+
+    el.innerHTML = `
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3 print-hide">
+        <div class="font-extrabold text-xs sm:text-sm text-slate-900">📊 Score Booster — Time &amp; Outcome Matrix</div>
+        ${matrixHtml}
+        ${flipsHtml}
+        ${moveHtml}
+        ${errHtml}
+      </div>
+    `;
+  }
+
+  async function setErrorReason(qIdx, reasonId) {
+    if (!LAST_ATTEMPT) return;
+    LAST_ATTEMPT.errorReasons = LAST_ATTEMPT.errorReasons || {};
+    if (LAST_ATTEMPT.errorReasons[qIdx] === reasonId) delete LAST_ATTEMPT.errorReasons[qIdx];
+    else LAST_ATTEMPT.errorReasons[qIdx] = reasonId;
+    LAST_ATTEMPT.updatedAt = new Date().toISOString();
+    await AppDB.put('attempts', LAST_ATTEMPT);
+    renderScorecard(LAST_ATTEMPT);
   }
 
   // ---------------- SMART REATTEMPT ENGINE ----------------
@@ -1621,6 +1746,66 @@ window.AppExam = (() => {
     } else if (e.key.toLowerCase() === 't') {
       e.preventDefault();
       openInTestTags();
+    } else if (e.key.toLowerCase() === 'x') {
+      e.preventDefault();
+      if (window.AppTools) AppTools.toggleScratchpad();
+    } else if (e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (window.AppTheme) AppTheme.toggleZenMode();
+    } else if (e.key === '?') {
+      e.preventDefault();
+      if (window.AppTools) AppTools.openShortcuts();
+    }
+  });
+
+  // Mobile Swipe Gestures (Practice Mode & Interactive Review; ignored on wide KaTeX / zoomed / scratchpad)
+  function attachSwipeHandler(elId, onNext, onPrev, enabledCheck) {
+    let startX = 0, startY = 0, valid = false;
+    document.addEventListener('touchstart', (e) => {
+      const container = document.getElementById(elId);
+      if (!container || !container.contains(e.target)) { valid = false; return; }
+      if (enabledCheck && !enabledCheck()) { valid = false; return; }
+      if (portalZoom > 1.05) { valid = false; return; }
+      if (e.target.closest('.katex-display, .math-display-wrap, input, textarea, select, canvas')) { valid = false; return; }
+      if (e.touches.length !== 1) { valid = false; return; }
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      valid = true;
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (!valid || !e.changedTouches || e.changedTouches.length !== 1) return;
+      valid = false;
+      const dx = e.changedTouches[0].clientX - startX;
+      const dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) >= 75 && Math.abs(dy) <= 45) {
+        if (dx < 0) onNext();
+        else onPrev();
+      }
+    }, { passive: true });
+  }
+
+  attachSwipeHandler(
+    'q-area',
+    () => navigateQuestion(1),
+    () => navigateQuestion(-1),
+    () => isExamActive() && !state.isPaused && normalizeMode(ACTIVE_META.mode) === 'practice'
+  );
+  attachSwipeHandler(
+    'rev-scroll-area',
+    () => reviewNext(),
+    () => reviewPrev(),
+    () => {
+      const el = document.getElementById('interactive-review-screen');
+      return !!(el && !el.classList.contains('hidden'));
+    }
+  );
+
+  // Close tools popover when clicking outside
+  document.addEventListener('click', (e) => {
+    const pop = document.getElementById('exam-tools-popover');
+    if (!pop || pop.classList.contains('hidden')) return;
+    if (!pop.contains(e.target) && !e.target.closest('#btn-exam-tools')) {
+      pop.classList.add('hidden');
     }
   });
 
@@ -1644,6 +1829,9 @@ window.AppExam = (() => {
     zoomOut,
     resetZoom,
     getZoomLevel,
+    toggleEliminateOption,
+    toggleToolsPopover,
+    closeToolsPopover,
     selectOption,
     checkTutorNow,
     toggleInTestStar,
@@ -1654,6 +1842,7 @@ window.AppExam = (() => {
     openInTestTags,
     openReviewTags,
     openScorecardTags,
+    setErrorReason,
     handleAction,
     navigateQuestion,
     toggleMobilePalette,

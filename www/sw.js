@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nta-cbt-air1-v9';
+const CACHE_NAME = 'nta-cbt-air1-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -28,14 +28,17 @@ const ASSETS = [
   './vendor/katex/fonts/KaTeX_Size3-Regular.woff2',
   './vendor/katex/fonts/KaTeX_Size4-Regular.woff2',
   './vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2',
+  './js/theme.js',
   './js/math.js',
   './js/db.js',
+  './js/analytics.js',
   './js/tags.js',
   './js/sync.js',
   './js/srs.js',
   './js/ai.js',
   './js/exam.js',
   './js/library.js',
+  './js/tools.js',
   './js/ota.js',
   './js/app.js'
 ];

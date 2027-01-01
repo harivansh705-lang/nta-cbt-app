@@ -126,6 +126,14 @@ window.AppDB = (() => {
     srsEasyDays: 15,
     srsEaseMult: 2.3,
     srsMaxDays: 60,
+    srsAlgorithm: 'classic', // 'classic' | 'fsrs'
+    srsDailyCap: 0, // 0 = unlimited
+    neetExamDate: '2027-05-02',
+    dailyGoalQs: 60,
+    theme: 'light',
+    keepLightExam: true,
+    lastSyncedAt: '',
+    lastLocalEditAt: '',
     autoBackupDrive: true,
     geminiApiKey: '',
     driveUrl: '',
@@ -174,7 +182,15 @@ window.AppDB = (() => {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, 'readwrite');
       tx.objectStore(storeName).put(record);
-      tx.oncomplete = () => resolve(record);
+      tx.oncomplete = () => {
+        try {
+          if (storeName !== 'drafts') {
+            saveSettings({ lastLocalEditAt: new Date().toISOString() });
+            if (window.AppTheme && window.AppTheme.updateSyncIndicator) window.AppTheme.updateSyncIndicator();
+          }
+        } catch (e) {}
+        resolve(record);
+      };
       tx.onerror = () => reject(tx.error);
     });
   }

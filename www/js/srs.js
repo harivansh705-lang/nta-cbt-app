@@ -23,6 +23,52 @@ window.AppSRS = (() => {
     const mult = Math.max(1.2, parseFloat(cfg.srsEaseMult) || 2.3);
     const maxCap = Math.max(7, parseInt(cfg.srsMaxDays, 10) || 60);
 
+    // Optional FSRS-inspired stability/difficulty dynamic scheduling
+    if (cfg.srsAlgorithm === 'fsrs') {
+      let stability = Math.max(0.5, Number(card.stability) || Math.max(1, Number(card.intervalDays) || 1));
+      let difficulty = Math.min(10, Math.max(1, Number(card.difficulty) || 5));
+      let reps = card.reps || 0;
+      let lapses = card.lapses || 0;
+      let nextDays = 0;
+      let nextMs = 0;
+      let label = '';
+
+      if (quality === 'again') {
+        reps = 0;
+        lapses++;
+        difficulty = Math.min(10, difficulty + 0.8);
+        stability = Math.max(0.5, stability * 0.45);
+        nextDays = 0;
+        nextMs = againMins * 60 * 1000;
+        label = againMins >= 60 ? `${Math.round(againMins / 60)}h` : `${againMins}m`;
+      } else if (quality === 'hard') {
+        reps++;
+        difficulty = Math.min(10, difficulty + 0.25);
+        const factor = 1.2 + (10 - difficulty) * 0.05;
+        stability = Math.min(maxCap, Math.max(hardBase, stability * factor));
+        nextDays = Math.min(maxCap, Math.max(1, Math.round(stability)));
+        nextMs = nextDays * 24 * 60 * 60 * 1000;
+        label = `${nextDays}d`;
+      } else if (quality === 'good') {
+        reps++;
+        difficulty = Math.max(1, difficulty - 0.1);
+        const factor = 1.9 + (10 - difficulty) * 0.14;
+        stability = reps <= 1 ? goodBase : Math.min(maxCap, Math.max(goodBase, stability * factor));
+        nextDays = Math.min(maxCap, Math.max(1, Math.round(stability)));
+        nextMs = nextDays * 24 * 60 * 60 * 1000;
+        label = `${nextDays}d`;
+      } else {
+        reps++;
+        difficulty = Math.max(1, difficulty - 0.45);
+        const factor = 2.6 + (10 - difficulty) * 0.18;
+        stability = reps <= 1 ? easyBase : Math.min(maxCap, Math.max(easyBase, stability * factor));
+        nextDays = Math.min(maxCap, Math.max(1, Math.round(stability)));
+        nextMs = nextDays * 24 * 60 * 60 * 1000;
+        label = `${nextDays}d`;
+      }
+      return { nextDays, nextMs, ease: card.ease || mult, reps, stability, difficulty, lapses, label };
+    }
+
     let ease = card.ease || mult;
     let reps = (card.reps || 0);
     let nextMs = 0;
@@ -148,6 +194,48 @@ window.AppSRS = (() => {
       .sort((a, b) => new Date(a.dueAt || 0) - new Date(b.dueAt || 0));
   }
 
+  function renderForecastHtml(allCards) {
+    const days = [];
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    for (let d = 0; d < 7; d++) {
+      const dt = new Date(startOfToday);
+      dt.setDate(startOfToday.getDate() + d);
+      const nextDt = new Date(dt);
+      nextDt.setDate(dt.getDate() + 1);
+      const count = (allCards || []).filter(c => {
+        const ts = new Date(c.dueAt || 0).getTime();
+        if (d === 0) return ts < nextDt.getTime();
+        return ts >= dt.getTime() && ts < nextDt.getTime();
+      }).length;
+      const label = d === 0 ? 'Today' : dt.toLocaleDateString(undefined, { weekday: 'short' });
+      days.push({ label, count });
+    }
+    const maxC = Math.max(1, ...days.map(x => x.count));
+    return `
+      <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs space-y-2">
+        <div class="flex items-center justify-between text-[11px] font-bold">
+          <span class="text-slate-700 uppercase tracking-wide">7-Day Due Forecast</span>
+          <span class="text-indigo-600">${AppDB.getSettings().srsAlgorithm === 'fsrs' ? 'FSRS-lite Adaptive' : 'Classic SM-2'}</span>
+        </div>
+        <div class="grid grid-cols-7 gap-1.5 items-end h-16 pt-2">
+          ${days.map((d, i) => {
+            const pct = Math.max(d.count > 0 ? 18 : 6, Math.round((d.count / maxC) * 100));
+            return `
+              <div class="flex flex-col items-center justify-end h-full gap-1">
+                <span class="text-[10px] font-extrabold ${d.count > 0 ? (i === 0 ? 'text-rose-600' : 'text-indigo-700') : 'text-slate-400'}">${d.count}</span>
+                <div class="w-full max-w-[34px] rounded-t-md ${d.count > 0 ? (i === 0 ? 'bg-rose-500' : 'bg-indigo-500') : 'bg-slate-200'}" style="height:${pct}%"></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-semibold text-slate-500">
+          ${days.map(d => `<span>${d.label}</span>`).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   async function refreshSrsDashboard() {
     const all = await AppDB.getAll('srs');
     const due = await getDueCards();
@@ -157,20 +245,24 @@ window.AppSRS = (() => {
     const topDue = document.getElementById('top-srs-due-count');
     if (topDue) topDue.innerText = due.length;
 
+    const forecastEl = document.getElementById('srs-forecast-bar');
+    if (forecastEl) forecastEl.innerHTML = renderForecastHtml(all);
+
     const statsEl = document.getElementById('srs-stats-bar');
     if (statsEl) {
+      const capLabel = cfg.srsDailyCap > 0 ? `Cap: ${cfg.srsDailyCap}/day` : 'No cap';
       statsEl.innerHTML = `
         <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-center">
           <div class="text-[10px] font-bold text-rose-700 uppercase">Due Now</div>
           <div class="text-xl font-extrabold text-rose-800">${due.length}</div>
         </div>
         <div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-center">
-          <div class="text-[10px] font-bold text-indigo-700 uppercase">Total SRS Deck</div>
+          <div class="text-[10px] font-bold text-indigo-700 uppercase">Total Deck</div>
           <div class="text-xl font-extrabold text-indigo-900">${all.length}</div>
         </div>
         <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
-          <div class="text-[10px] font-bold text-emerald-700 uppercase">Intervals</div>
-          <div class="text-xs font-extrabold text-emerald-800 mt-1">${cfg.srsAgainMins}m / ${cfg.srsHardDays}d / ${cfg.srsGoodDays}d / ${cfg.srsEasyDays}d</div>
+          <div class="text-[10px] font-bold text-emerald-700 uppercase">${cfg.srsAlgorithm === 'fsrs' ? 'FSRS-lite' : 'Intervals'}</div>
+          <div class="text-xs font-extrabold text-emerald-800 mt-1">${capLabel}</div>
         </div>
       `;
     }
@@ -216,12 +308,33 @@ window.AppSRS = (() => {
   }
 
   async function startDueDrill(includeAll = false) {
-    drillQueue = includeAll ? await AppDB.getAll('srs') : await getDueCards();
+    let queue = includeAll ? await AppDB.getAll('srs') : await getDueCards();
+    const cap = parseInt(AppDB.getSettings().srsDailyCap, 10) || 0;
+    if (!includeAll && cap > 0 && queue.length > cap) {
+      queue = queue.slice(0, cap);
+      window.showToast(`Daily cap applied: drilling top ${cap} due cards.`, 'info');
+    }
+    drillQueue = queue;
     if (drillQueue.length === 0) {
       return window.showToast(includeAll ? 'Your SRS deck is empty!' : 'All caught up! No cards due right now.', 'info');
     }
     drillIdx = 0;
     document.getElementById('srs-drill-modal').classList.remove('hidden');
+    loadDrillCard();
+  }
+
+  async function startCramDrill(daysAhead = 3) {
+    const all = await AppDB.getAll('srs');
+    const cutoff = Date.now() + daysAhead * 24 * 60 * 60 * 1000;
+    drillQueue = all
+      .filter(c => new Date(c.dueAt || 0).getTime() <= cutoff)
+      .sort((a, b) => new Date(a.dueAt || 0) - new Date(b.dueAt || 0));
+    if (drillQueue.length === 0) {
+      return window.showToast(`No cards due within the next ${daysAhead} days!`, 'info');
+    }
+    drillIdx = 0;
+    document.getElementById('srs-drill-modal').classList.remove('hidden');
+    window.showToast(`Cram mode: ${drillQueue.length} card(s) due in next ${daysAhead}d`, 'info');
     loadDrillCard();
   }
 
@@ -344,6 +457,9 @@ window.AppSRS = (() => {
     card.intervalDays = sched.nextDays;
     card.ease = sched.ease;
     card.reps = sched.reps;
+    if (sched.stability !== undefined) card.stability = sched.stability;
+    if (sched.difficulty !== undefined) card.difficulty = sched.difficulty;
+    if (sched.lapses !== undefined) card.lapses = sched.lapses;
     card.dueAt = new Date(Date.now() + sched.nextMs).toISOString();
     card.lastTimeSec = drillElapsed;
     if (drillSelected === card.question.correct) {
@@ -378,6 +494,7 @@ window.AppSRS = (() => {
     refreshSrsDashboard,
     removeCard,
     startDueDrill,
+    startCramDrill,
     startSingleCard,
     closeDrill,
     rateCard,

@@ -12,7 +12,6 @@
 
   <!-- Tailwind CSS (Locally Bundled for 100% Offline Use) -->
   <link rel="stylesheet" href="./css/tailwind.min.css">
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
   <!-- KaTeX (Locally Bundled for 100% Offline Math Rendering) -->
   <link rel="stylesheet" href="./vendor/katex/katex.min.css">
@@ -23,13 +22,13 @@
       height: 100%;
       height: 100dvh;
       overflow: hidden;
-      font-family: 'Plus Jakarta Sans', 'Roboto', sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       user-select: none;
       -webkit-user-select: none;
     }
 
-    /* Keep authentic Roboto font on NTA Exam screen */
-    #exam-shell { font-family: 'Roboto', sans-serif; }
+    /* Keep crisp system/Roboto font on NTA Exam screen */
+    #exam-shell { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 
     /* Authentic NTA Status Palette Button Shapes & Colors (Preserved Exact) */
     .nta-not-visited { background-color: #f1f3f4; color: #333; border: 1px solid #c0c4c9; border-radius: 4px; }
@@ -77,7 +76,7 @@
     /* Clean Multi-Page Print Layout + Filtered Mistakes-Only Print Mode */
     @media print {
       body, html { height: auto !important; overflow: visible !important; background: white !important; }
-      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box, #ota-update-banner, #launch-test-modal, #tag-manager-modal, #quick-tag-modal, #chapter-import-modal, #chapter-edit-modal { display: none !important; }
+      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box, #ota-update-banner, #launch-test-modal, #tag-manager-modal, #quick-tag-modal, #chapter-import-modal, #chapter-edit-modal, #global-search-modal, #custom-builder-modal, #quick-import-modal, #shortcuts-modal, #scratchpad-drawer { display: none !important; }
       #results-screen { display: block !important; position: static !important; height: auto !important; overflow: visible !important; background: white !important; padding: 0 !important; }
       .print-hide { display: none !important; }
       body.print-mistakes-only .print-non-key { display: none !important; }
@@ -366,6 +365,225 @@
   </div>
 
   <!-- =================================================================== -->
+  <!-- QUICK IMPORT PAPER MODAL (preserves all legacy import IDs)          -->
+  <!-- =================================================================== -->
+  <div id="quick-import-modal" class="hidden fixed inset-0 z-[124] bg-slate-900/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[92dvh]">
+      <div class="bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-900 text-white px-5 py-3.5 flex items-center justify-between flex-none">
+        <div>
+          <h3 class="font-extrabold text-sm sm:text-base">📥 Import &amp; Configure Paper</h3>
+          <p class="text-[11px] text-indigo-200">Upload .JSON / .TXT or paste questions — auto-saves to your Library</p>
+        </div>
+        <button type="button" onclick="AppUI.closeQuickImportModal()" class="text-white/80 hover:text-white text-2xl leading-none px-1">&times;</button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-3.5 overflow-y-auto flex-1 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 p-3 bg-indigo-50 border border-indigo-200 rounded-2xl">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold"><span id="setup-q-count">0</span> Qs</span>
+            <span class="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800 text-[10px] font-bold"><span id="setup-total-marks">0</span> Marks</span>
+            <span id="setup-topic-label" class="font-bold text-indigo-950 truncate max-w-[200px]">No Paper Loaded</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="AppUI.loadDemoQuestions()" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[11px] font-bold shadow-xs">⚡ 3-Q Demo</button>
+          </div>
+        </div>
+
+        <label class="flex items-center justify-center gap-2 px-4 py-3.5 bg-slate-50 border-2 border-dashed border-indigo-300 text-indigo-800 rounded-2xl cursor-pointer hover:bg-indigo-50 transition font-bold">
+          <span>📂 Choose .JSON / .TXT Question Paper</span>
+          <input id="q-file-upload" type="file" accept=".txt,.json" class="hidden" onchange="AppUI.handleFileUpload(event)">
+        </label>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="q-json-input" class="text-[11px] font-bold text-slate-600 uppercase">Or Paste JSON Array</label>
+            <button type="button" onclick="AppUI.loadFromTextarea()" class="px-2.5 py-1 bg-indigo-100 hover:bg-indigo-200 text-indigo-800 rounded-lg text-[10px] font-bold">Parse JSON</button>
+          </div>
+          <textarea id="q-json-input" rows="3" placeholder='[ { "q": "...", "options": ["A","B","C","D"], "correct": 0, "explanation": "..." } ]' class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[11px] select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="test-title-input" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Test Sheet Title</label>
+            <input id="test-title-input" type="text" placeholder="e.g. Distinct PYQ Sheet" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          </div>
+          <div>
+            <label for="test-folder-select" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Save to Chapter / Folder</label>
+            <select id="test-folder-select" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs font-semibold"></select>
+          </div>
+          <div>
+            <label for="test-subject-input" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Subject</label>
+            <input id="test-subject-input" type="text" value="Physics" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs select-text">
+          </div>
+          <div>
+            <label for="candidate-name-input" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Candidate Name</label>
+            <input id="candidate-name-input" type="text" value="CANDIDATE 101" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs select-text">
+          </div>
+          <div>
+            <label for="test-timer-input" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Timer (Minutes)</label>
+            <input id="test-timer-input" type="number" min="1" max="300" value="90" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold">
+          </div>
+          <div>
+            <label for="test-mode-select" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Launch Mode</label>
+            <select id="test-mode-select" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white text-xs font-semibold">
+              <option value="exam">Test Mode (Full NTA CBT)</option>
+              <option value="tutor">Practice Mode (Instant Answer)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-4 pt-1">
+          <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input id="auto-save-bank-chk" type="checkbox" checked class="rounded text-indigo-600"> Auto-save upload to Library
+          </label>
+          <label class="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input id="shuffle-q-chk" type="checkbox" class="rounded text-indigo-600"> Shuffle questions on start
+          </label>
+        </div>
+      </div>
+
+      <div class="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 flex-none">
+        <button type="button" onclick="AppUI.saveCurrentTestToBank(false)" class="px-3.5 py-2 bg-white border border-indigo-300 text-indigo-700 hover:bg-indigo-50 rounded-xl text-xs font-bold">💾 Save to Library</button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="AppUI.closeQuickImportModal()" class="px-3.5 py-2 border border-slate-200 bg-white text-slate-700 rounded-xl text-xs font-bold">Close</button>
+          <button type="button" onclick="AppUI.closeQuickImportModal(); AppExam.startTest({ shuffle: !!document.getElementById('shuffle-q-chk')?.checked });" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs shadow-sm">Start Now &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- GLOBAL OFFLINE QUESTION SEARCH MODAL (Ctrl+K)                       -->
+  <!-- =================================================================== -->
+  <div id="global-search-modal" class="hidden fixed inset-0 z-[132] bg-slate-900/65 backdrop-blur-xs flex items-start justify-center p-2 sm:p-6 pt-6 sm:pt-14">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[84dvh]">
+      <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center gap-2.5 flex-none">
+        <span class="text-base">🔍</span>
+        <input id="global-search-input" type="text" oninput="AppTools.runSearch(this.value)" placeholder="Search any question, formula, chapter, or test title..." class="flex-1 bg-transparent text-sm font-medium text-slate-900 focus:outline-none select-text">
+        <span id="global-search-count" class="text-[10px] font-bold text-slate-500 whitespace-nowrap"></span>
+        <button type="button" onclick="AppTools.closeSearch()" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold">Esc</button>
+      </div>
+      <div id="global-search-results" class="p-3 sm:p-4 space-y-2.5 overflow-y-auto flex-1 bg-slate-50/50"></div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- CUSTOM MULTI-CHAPTER MOCK BUILDER MODAL                             -->
+  <!-- =================================================================== -->
+  <div id="custom-builder-modal" class="hidden fixed inset-0 z-[126] bg-slate-900/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[92dvh]">
+      <div class="bg-gradient-to-r from-indigo-950 via-slate-900 to-emerald-950 text-white px-5 py-3.5 flex items-center justify-between flex-none">
+        <div>
+          <h3 class="font-extrabold text-sm sm:text-base">🧩 Multi-Chapter Mix Builder</h3>
+          <p class="text-[11px] text-indigo-200">Combine chapters, tags, wrong questions &amp; [Asked N&times;] into one drill</p>
+        </div>
+        <button type="button" onclick="AppTools.closeBuilder()" class="text-white/80 hover:text-white text-2xl leading-none px-1">&times;</button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Mode</div>
+          <div class="flex gap-2">
+            <button type="button" id="builder-mode-practice" onclick="AppTools.setBuilderMode('practice')" class="flex-1 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-xs">⚡ Practice Mode</button>
+            <button type="button" id="builder-mode-test" onclick="AppTools.setBuilderMode('test')" class="flex-1 py-2 rounded-xl border-2 border-indigo-600 bg-indigo-50 text-indigo-900 font-extrabold text-xs">🎯 Test Mode (CBT)</button>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Subject &amp; Class</div>
+            <button type="button" onclick="AppTools.selectAllVisibleBuilderChapters()" class="text-[11px] font-bold text-indigo-600 hover:underline">Toggle All Visible</button>
+          </div>
+          <div id="builder-subject-pills" class="flex flex-wrap gap-1.5"></div>
+          <div id="builder-class-pills" class="flex flex-wrap gap-1.5"></div>
+          <div id="builder-chapter-list" class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 bg-slate-50 border border-slate-200 rounded-xl"></div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Question Filter &amp; Custom Tags</div>
+          <div id="builder-category-pills" class="flex flex-wrap gap-1.5"></div>
+          <div id="builder-tag-pills" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100">
+          <div>
+            <label for="builder-asked-min" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Asked Min</label>
+            <input id="builder-asked-min" type="number" min="1" placeholder="Any" oninput="AppTools.updateBuilderInputs()" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold select-text">
+          </div>
+          <div>
+            <label for="builder-asked-max" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Asked Max</label>
+            <input id="builder-asked-max" type="number" min="1" placeholder="Any" oninput="AppTools.updateBuilderInputs()" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold select-text">
+          </div>
+          <div>
+            <label for="builder-limit-input" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Max Qs</label>
+            <input id="builder-limit-input" type="number" min="1" max="500" value="30" oninput="AppTools.updateBuilderInputs()" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold">
+          </div>
+          <div>
+            <label for="builder-duration-input" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Minutes</label>
+            <input id="builder-duration-input" type="number" min="1" max="360" value="45" oninput="AppTools.updateBuilderInputs()" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl font-bold">
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[10px] font-bold text-slate-500 uppercase">Quick Q count:</span>
+          <button type="button" onclick="AppTools.setBuilderLimit(15)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold">15</button>
+          <button type="button" onclick="AppTools.setBuilderLimit(30)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold">30</button>
+          <button type="button" onclick="AppTools.setBuilderLimit(45)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold">45</button>
+          <button type="button" onclick="AppTools.setBuilderLimit(90)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold">90</button>
+          <button type="button" onclick="AppTools.setBuilderLimit(180)" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold">180</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+          <input id="builder-title-input" type="text" placeholder="Optional custom drill title..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs select-text">
+          <label class="flex items-center gap-2 font-semibold text-slate-600 cursor-pointer">
+            <input id="builder-shuffle-chk" type="checkbox" checked onchange="AppTools.updateBuilderInputs()" class="rounded text-indigo-600"> Shuffle mixed questions
+          </label>
+        </div>
+      </div>
+
+      <div class="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 flex-none">
+        <span id="builder-match-count" class="text-[11px] font-bold text-slate-600">0 matching</span>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="AppTools.closeBuilder()" class="px-3.5 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-xs font-bold">Cancel</button>
+          <button type="button" id="builder-launch-btn" onclick="AppTools.launchCustomBuild()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-extrabold rounded-xl text-xs shadow-sm">Launch Test</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- KEYBOARD SHORTCUTS CHEAT-SHEET MODAL (?)                            -->
+  <!-- =================================================================== -->
+  <div id="shortcuts-modal" class="hidden fixed inset-0 z-[138] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="font-extrabold text-sm text-slate-900">⌨ Keyboard Shortcuts</h3>
+        <button type="button" onclick="AppTools.closeShortcuts()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div class="p-4 grid grid-cols-2 gap-2 text-xs">
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Select Option</span><kbd class="font-mono font-bold text-indigo-700">1–4 / A–D</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Save &amp; Next</span><kbd class="font-mono font-bold text-indigo-700">Enter / →</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Previous Q</span><kbd class="font-mono font-bold text-indigo-700">←</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Mark &amp; Next</span><kbd class="font-mono font-bold text-indigo-700">M</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Star Question</span><kbd class="font-mono font-bold text-indigo-700">S</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Note Drawer</span><kbd class="font-mono font-bold text-indigo-700">N</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Custom Tags</span><kbd class="font-mono font-bold text-indigo-700">T</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Scratchpad</span><kbd class="font-mono font-bold text-indigo-700">X</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Zen Mode</span><kbd class="font-mono font-bold text-indigo-700">Z</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Global Search</span><kbd class="font-mono font-bold text-indigo-700">Ctrl+K</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Zoom In / Out</span><kbd class="font-mono font-bold text-indigo-700">Ctrl + / −</kbd></div>
+        <div class="flex justify-between p-2 rounded-lg bg-slate-50"><span>Reset Zoom</span><kbd class="font-mono font-bold text-indigo-700">Ctrl+0</kbd></div>
+        <div class="col-span-2 p-2 rounded-lg bg-indigo-50 text-indigo-900 text-[11px] font-medium">💡 Right-click an option (or tap <strong>⊘</strong>) to strike it out during elimination. On mobile, swipe left/right in Practice &amp; Review.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- PRINTABLE MISTAKE / TAG BOOKLET CONTAINER                           -->
+  <!-- =================================================================== -->
+  <div id="print-booklet-root" class="hidden fixed inset-0 z-[200] bg-white overflow-auto"></div>
+
+  <!-- =================================================================== -->
   <!-- FULL-SCREEN EXAMGOAL-STYLE DASHBOARD SHELL                          -->
   <!-- =================================================================== -->
   <div id="setup-screen" class="fixed inset-0 z-50 bg-slate-50 flex flex-col lg:flex-row overflow-hidden">
@@ -423,18 +641,25 @@
     <!-- MAIN CONTENT COLUMN -->
     <div class="flex-1 flex flex-col overflow-hidden">
       <!-- Top App Bar -->
-      <div class="bg-white border-b border-slate-200 px-4 py-3 sm:px-6 flex items-center justify-between gap-2 flex-none">
+      <div class="bg-white border-b border-slate-200 px-3.5 py-2.5 sm:px-6 sm:py-3 flex items-center justify-between gap-2 flex-none">
         <div class="min-w-0">
-          <h1 id="app-page-title" class="text-base sm:text-lg font-extrabold text-slate-900 truncate">Home &amp; Quick Launch</h1>
-          <p id="app-page-subtitle" class="text-[11px] sm:text-xs text-slate-500 truncate">Import question papers, pick mode, or jump into a test</p>
+          <h1 id="app-page-title" class="text-sm sm:text-lg font-extrabold text-slate-900 truncate">Home &amp; Quick Launch</h1>
+          <p id="app-page-subtitle" class="text-[11px] sm:text-xs text-slate-500 truncate">Daily progress, weak chapters &amp; fast launch</p>
         </div>
-        <div class="flex items-center gap-2 flex-none">
-          <button id="pwa-install-btn" onclick="AppUI.triggerPwaInstall()" class="hidden px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">Install App</button>
-          <button onclick="AppUI.switchDashTab('srs')" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition">
+        <div class="flex items-center gap-1.5 sm:gap-2 flex-none">
+          <button id="pwa-install-btn" onclick="AppUI.triggerPwaInstall()" class="hidden px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">Install</button>
+          <button onclick="AppTools.openSearch()" title="Search all questions (Ctrl+K)" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1">
+            <span>🔍</span><span class="hidden sm:inline">Search</span>
+          </button>
+          <button onclick="AppUI.openSyncModal('wifi')" title="Sync status — tap to open Sync & Settings" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-[11px] font-bold flex items-center gap-1.5">
+            <span id="top-sync-dot" class="w-2 h-2 rounded-full bg-slate-400 flex-none"></span>
+            <span id="top-sync-text" class="hidden sm:inline max-w-[96px] truncate">Local</span>
+          </button>
+          <button id="top-theme-btn" onclick="AppTheme.toggleTheme()" title="Switch to Dark Mode" class="w-8 h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-sm">🌙</button>
+          <button onclick="AppUI.switchDashTab('srs')" class="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition">
             <span>🔁 Due:</span>
             <span id="top-srs-due-count">0</span>
           </button>
-          <button onclick="AppUI.openSyncModal('wifi')" class="lg:hidden px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold">Sync / ⚙</button>
         </div>
       </div>
 
@@ -442,29 +667,46 @@
       <div class="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-20 lg:pb-6">
         <div class="max-w-5xl mx-auto">
 
-          <!-- ==================== PANEL 1: HOME & QUICK LAUNCH ==================== -->
-          <div id="dash-panel-setup" class="space-y-5">
-            <!-- KPI Row -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div onclick="AppUI.switchDashTab('bank')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 transition shadow-xs">
-                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Tests Saved</div>
-                <div id="kpi-tests-count" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
-                <div class="text-[10px] text-indigo-600 font-semibold mt-0.5">Open Folders &rarr;</div>
+          <!-- ==================== PANEL 1: CLEAN MODERN HOME DASHBOARD ==================== -->
+          <div id="dash-panel-setup" class="space-y-4 sm:space-y-5">
+            <!-- Hero Card: NEET Countdown, Daily Goal & Quick Actions -->
+            <div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-blue-900 text-white rounded-3xl p-4 sm:p-6 shadow-soft flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div class="space-y-2.5 flex-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-indigo-100 text-[10px] font-bold uppercase tracking-wider">NEET Countdown</span>
+                  <span id="home-neet-date-label" class="text-[11px] text-indigo-200 font-medium">Target: May 2, 2027</span>
+                </div>
+                <div class="flex items-baseline gap-3 flex-wrap">
+                  <div class="flex items-baseline gap-1.5">
+                    <span id="home-neet-days" class="text-3xl sm:text-4xl font-extrabold tracking-tight">—</span>
+                    <span class="text-xs font-bold text-indigo-200">days left</span>
+                  </div>
+                  <span class="text-white/30">|</span>
+                  <div class="text-xs font-bold text-amber-300 flex items-center gap-1">
+                    <span>🔥 Streak:</span>
+                    <span id="home-streak-days">0 days</span>
+                  </div>
+                </div>
+                <div class="max-w-md space-y-1">
+                  <div class="flex items-center justify-between text-[11px] font-semibold text-indigo-100">
+                    <span>Daily Question Goal</span>
+                    <span id="home-daily-goal-text">0 / 60 Qs (0%)</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-white/15 rounded-full overflow-hidden">
+                    <div id="home-daily-goal-bar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-full transition-all duration-300" style="width:0%"></div>
+                  </div>
+                </div>
               </div>
-              <div onclick="AppUI.switchDashTab('history')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-emerald-300 transition shadow-xs">
-                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Exams Taken</div>
-                <div id="kpi-attempts-count" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
-                <div class="text-[10px] text-emerald-600 font-semibold mt-0.5">View Analytics &rarr;</div>
-              </div>
-              <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Avg Accuracy</div>
-                <div id="kpi-avg-acc" class="text-2xl font-extrabold text-indigo-700 mt-1">—</div>
-                <div class="text-[10px] text-slate-400 font-semibold mt-0.5">Across all attempts</div>
-              </div>
-              <div onclick="AppUI.switchDashTab('srs')" class="cursor-pointer bg-gradient-to-br from-rose-50 to-white p-4 rounded-2xl border border-rose-200 hover:border-rose-400 transition shadow-xs">
-                <div class="text-[11px] font-bold text-rose-700 uppercase tracking-wide">SRS Due Today</div>
-                <div id="kpi-srs-due" class="text-2xl font-extrabold text-rose-700 mt-1">0</div>
-                <div class="text-[10px] text-rose-600 font-bold mt-0.5">Start Speed Drill &rarr;</div>
+              <div class="grid grid-cols-2 sm:flex sm:flex-wrap lg:flex-col gap-2 flex-none">
+                <button onclick="AppUI.openQuickImportModal()" class="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold rounded-2xl text-xs shadow-md transition">
+                  + Import Paper
+                </button>
+                <button onclick="AppTools.openBuilder('all')" class="px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold rounded-2xl text-xs transition">
+                  🧩 Mix Builder
+                </button>
+                <button onclick="AppUI.openSyncModal('wifi')" class="col-span-2 px-4 py-2 bg-white/10 hover:bg-white/20 text-indigo-100 font-bold rounded-2xl text-[11px] transition">
+                  🔄 Sync Phone / Drive
+                </button>
               </div>
             </div>
 
@@ -480,112 +722,67 @@
               </div>
             </div>
 
-            <!-- Main 2-Column Workspace -->
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <!-- Left 7 Cols: Import & Configure Test -->
-              <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
-                <div class="flex items-center justify-between">
-                  <h2 class="font-extrabold text-sm text-slate-900">Import &amp; Launch Mock Test</h2>
-                  <button onclick="AppUI.loadDemoQuestions()" class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold">⚡ Load 3-Q Demo</button>
+            <!-- KPI Row -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div onclick="AppUI.switchDashTab('bank')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-indigo-300 card-hover shadow-xs">
+                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Tests Saved</div>
+                <div id="kpi-tests-count" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
+                <div class="text-[10px] text-indigo-600 font-semibold mt-0.5">Open Library &rarr;</div>
+              </div>
+              <div onclick="AppUI.switchDashTab('history')" class="cursor-pointer bg-white p-4 rounded-2xl border border-slate-200 hover:border-emerald-300 card-hover shadow-xs">
+                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Exams Taken</div>
+                <div id="kpi-attempts-count" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
+                <div class="text-[10px] text-emerald-600 font-semibold mt-0.5">View Analytics &rarr;</div>
+              </div>
+              <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+                <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Avg Accuracy</div>
+                <div id="kpi-avg-acc" class="text-2xl font-extrabold text-indigo-700 mt-1">—</div>
+                <div class="text-[10px] text-slate-400 font-semibold mt-0.5">Across all attempts</div>
+              </div>
+              <div onclick="AppUI.switchDashTab('srs')" class="cursor-pointer bg-gradient-to-br from-rose-50 to-white dark:from-rose-950/60 dark:to-slate-900 p-4 rounded-2xl border border-rose-200 dark:border-rose-800/60 hover:border-rose-400 card-hover shadow-xs">
+                <div class="text-[11px] font-bold text-rose-700 uppercase tracking-wide">SRS Due Today</div>
+                <div id="kpi-srs-due" class="text-2xl font-extrabold text-rose-700 mt-1">0</div>
+                <div class="text-[10px] text-rose-600 font-bold mt-0.5">Start Speed Drill &rarr;</div>
+              </div>
+            </div>
+
+            <!-- 2-Column Insights Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+              <!-- Left 7 Cols: Trend Chart + 12-Week Study Heatmap -->
+              <div class="lg:col-span-7 space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <h2 class="font-extrabold text-sm text-slate-900">📈 Score &amp; Accuracy Trend</h2>
+                    <button onclick="AppUI.switchDashTab('history')" class="text-xs font-bold text-indigo-600 hover:underline">Full Analytics</button>
+                  </div>
+                  <div id="home-trend-chart"></div>
                 </div>
 
-                <!-- Active Paper Status Strip -->
-                <div class="bg-slate-50 border border-slate-200 p-3 rounded-xl text-xs grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <div><span class="text-slate-500">Questions:</span> <strong id="setup-q-count" class="text-indigo-700">0</strong></div>
-                  <div><span class="text-slate-500">Marks:</span> <strong id="setup-total-marks" class="text-indigo-700">0</strong></div>
-                  <div><span class="text-slate-500">Scheme:</span> <strong>+4 / -1</strong></div>
-                  <div class="truncate"><span class="text-slate-500">Paper:</span> <strong id="setup-topic-label">None</strong></div>
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <h2 class="font-extrabold text-sm text-slate-900">🗓 12-Week Study Consistency</h2>
+                    <span class="text-[10px] font-semibold text-slate-400 whitespace-nowrap">Less ▢ ▥ ▣ More</span>
+                  </div>
+                  <div id="home-heatmap-grid"></div>
                 </div>
-
-                <!-- File Upload & Sync Buttons -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <label class="flex items-center justify-center gap-2 px-3 py-3 bg-indigo-50/80 border-2 border-dashed border-indigo-300 text-indigo-800 rounded-xl cursor-pointer hover:bg-indigo-100 transition text-xs font-bold">
-                    <span>📂 Choose .JSON / .TXT Paper</span>
-                    <input type="file" id="q-file-upload" accept=".txt,.json" class="hidden" onchange="AppUI.handleFileUpload(event)">
-                  </label>
-                  <button onclick="AppUI.openSyncModal('wifi')" class="px-3 py-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl hover:bg-emerald-100 transition text-xs font-bold">
-                    🔄 Sync Phone / Laptop / Drive
-                  </button>
-                </div>
-
-                <!-- Paste JSON -->
-                <div class="space-y-1.5">
-                  <textarea id="q-json-input" rows="2" placeholder="Or paste JSON question array [ { &quot;q&quot;: ..., &quot;options&quot;: [...], &quot;correct&quot;: 0 } ] here..." class="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-xl text-[11px] font-mono select-text focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
-                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div class="flex flex-wrap gap-3 text-slate-600 font-medium">
-                      <label class="flex items-center gap-1.5 cursor-pointer"><input id="auto-save-bank-chk" type="checkbox" checked class="rounded text-indigo-600"> Auto-save</label>
-                      <label class="flex items-center gap-1.5 cursor-pointer"><input id="shuffle-q-chk" type="checkbox" class="rounded text-indigo-600"> Shuffle Qs</label>
-                    </div>
-                    <div class="flex gap-1.5">
-                      <button onclick="AppUI.loadFromTextarea()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg text-[11px]">Load Text</button>
-                      <button onclick="AppUI.saveCurrentTestToBank(false)" class="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-[11px]">Save</button>
-                      <button onclick="AppUI.saveCurrentTestToBank(true)" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-[11px]">Save + Drive</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Metadata Grid -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                  <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Test Title</label>
-                    <input id="test-title-input" type="text" placeholder="e.g. Work, Energy & Power Mock 01" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Save to Folder</label>
-                    <select id="test-folder-select" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></select>
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Subject / Chapter</label>
-                    <input id="test-subject-input" type="text" value="Physics" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Candidate Name</label>
-                    <input id="candidate-name-input" type="text" value="CANDIDATE 101" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold uppercase focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Duration (Minutes)</label>
-                    <div class="flex items-center gap-1.5">
-                      <input id="test-timer-input" type="number" min="1" max="300" value="90" class="w-16 px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs font-bold">
-                      <button onclick="document.getElementById('test-timer-input').value=45" class="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-bold">45m</button>
-                      <button onclick="document.getElementById('test-timer-input').value=90" class="px-2 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg text-[11px] font-bold">90m</button>
-                      <button onclick="document.getElementById('test-timer-input').value=180" class="px-2 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] font-bold">180m</button>
-                    </div>
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-slate-600 mb-1">Mode</label>
-                    <select id="test-mode-select" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold">
-                      <option value="test">Test Mode (NTA CBT)</option>
-                      <option value="practice">Practice Mode (Instant Answer)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button onclick="AppExam.startTest({ shuffle: document.getElementById('shuffle-q-chk').checked })" class="w-full py-3 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white font-extrabold rounded-xl shadow-md transition text-sm">
-                  Start Session &rarr;
-                </button>
               </div>
 
-              <!-- Right 5 Cols: Recent Activity + Quick Tips -->
+              <!-- Right 5 Cols: Weak Chapters + Recent Attempts -->
               <div class="lg:col-span-5 space-y-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <h2 class="font-extrabold text-sm text-slate-900">🎯 Priority Weak Chapters</h2>
+                    <button onclick="AppUI.switchDashTab('bank')" class="text-xs font-bold text-indigo-600 hover:underline">All Chapters</button>
+                  </div>
+                  <div id="home-weak-chapters" class="space-y-2"></div>
+                </div>
+
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
                   <div class="flex items-center justify-between">
                     <h2 class="font-extrabold text-sm text-slate-900">Recent Attempts</h2>
                     <button onclick="AppUI.switchDashTab('history')" class="text-xs font-bold text-indigo-600 hover:underline">View All</button>
                   </div>
                   <div id="home-recent-list" class="space-y-2"></div>
-                </div>
-
-                <div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl p-4 sm:p-5 shadow-sm space-y-2">
-                  <div class="text-xs font-bold uppercase tracking-wider text-indigo-300">Desktop Shortcuts (Inside Exam)</div>
-                  <div class="grid grid-cols-2 gap-1.5 text-[11px] text-slate-200 pt-1">
-                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">1-4</kbd> Pick Option</div>
-                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">Enter</kbd> Save &amp; Next</div>
-                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">← / →</kbd> Prev / Next</div>
-                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">S</kbd> ★ Star Q</div>
-                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">N</kbd> 📝 In-Test Note</div>
-                    <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">T</kbd> 🏷 Tag Q</div>
-                    <div class="col-span-2"><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">Ctrl + + / − / 0</kbd> Zoom (60%–300%)</div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -596,23 +793,28 @@
             <div id="library-root" class="space-y-4"></div>
           </div>
 
-          <!-- ==================== PANEL 3: ATTEMPTS HISTORY ==================== -->
-          <div id="dash-panel-history" class="hidden space-y-3">
+          <!-- ==================== PANEL 3: ATTEMPTS HISTORY & ANALYTICS ==================== -->
+          <div id="dash-panel-history" class="hidden space-y-3.5">
+            <div id="history-analytics-header"></div>
             <div id="attempt-history-list" class="space-y-2.5"></div>
           </div>
 
           <!-- ==================== PANEL 4: SRS SPEED-BUILDER ==================== -->
           <div id="dash-panel-srs" class="hidden space-y-4">
             <div id="srs-stats-bar" class="grid grid-cols-3 gap-3"></div>
-            <div class="flex flex-wrap gap-2.5">
-              <button onclick="AppSRS.startDueDrill(false)" class="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm shadow-sm">
-                ⚡ Start Due Speed Drill Now
+            <div id="srs-forecast-bar"></div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="AppSRS.startDueDrill(false)" class="flex-1 min-w-[160px] py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm shadow-sm">
+                ⚡ Start Due Drill
               </button>
-              <button onclick="AppSRS.startDueDrill(true)" class="px-4 py-3 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs">
-                Drill Entire Deck
+              <button onclick="AppSRS.startCramDrill(3)" class="px-3.5 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs shadow-xs">
+                🔥 Cram Next 3d
               </button>
-              <button onclick="AppUI.openSyncModal('settings')" class="px-4 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs">
-                ⚙ Anki Intervals
+              <button onclick="AppSRS.startDueDrill(true)" class="px-3.5 py-3 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs">
+                All Deck
+              </button>
+              <button onclick="AppUI.openSyncModal('settings')" class="px-3.5 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs">
+                ⚙ SRS Options
               </button>
             </div>
             <div id="srs-cards-list" class="space-y-2.5"></div>
@@ -627,7 +829,10 @@
                 <button id="mfilt-wrong" onclick="AppUI.setMistakeFilter('wrong')" class="px-3 py-1.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">Wrong</button>
                 <button id="mfilt-noted" onclick="AppUI.setMistakeFilter('noted')" class="px-3 py-1.5 rounded-xl border bg-white text-slate-700 border-slate-200 hover:bg-slate-50">📝 Noted</button>
               </div>
-              <button onclick="AppUI.drillAllMistakes('tutor')" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">Reattempt Filtered</button>
+              <div class="flex items-center gap-1.5">
+                <button onclick="AppUI.printMistakeBooklet()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">🖨 Booklet</button>
+                <button onclick="AppUI.drillAllMistakes('tutor')" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs">Reattempt Filtered</button>
+              </div>
             </div>
             <div id="mistake-notebook-list" class="space-y-2.5"></div>
           </div>
@@ -643,14 +848,13 @@
         </div>
       </div>
 
-      <!-- MOBILE BOTTOM NAVIGATION BAR (Android App Feel) -->
-      <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-6 text-[10px] font-semibold z-40 pb-safe">
-        <button id="nav-mob-setup" onclick="AppUI.switchDashTab('setup')" class="py-2 flex flex-col items-center gap-0.5 text-indigo-700 font-bold"><span class="text-base leading-none">🏠</span><span>Home</span></button>
-        <button id="nav-mob-bank" onclick="AppUI.switchDashTab('bank')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">📚</span><span>Library</span></button>
-        <button id="nav-mob-history" onclick="AppUI.switchDashTab('history')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">📊</span><span>Scores</span></button>
-        <button id="nav-mob-srs" onclick="AppUI.switchDashTab('srs')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">🔁</span><span>SRS</span></button>
-        <button id="nav-mob-mistakes" onclick="AppUI.switchDashTab('mistakes')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">★</span><span>Mistakes</span></button>
-        <button id="nav-mob-trash" onclick="AppUI.switchDashTab('trash')" class="py-2 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">🗑</span><span>Trash</span></button>
+      <!-- SPACIOUS 5-TAB MOBILE BOTTOM NAVIGATION BAR -->
+      <nav class="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-5 text-[10px] font-semibold z-40 pb-safe shadow-lg">
+        <button id="nav-mob-setup" onclick="AppUI.switchDashTab('setup')" class="py-2.5 flex flex-col items-center gap-0.5 text-indigo-700 font-bold"><span class="text-base leading-none">🏠</span><span>Home</span></button>
+        <button id="nav-mob-bank" onclick="AppUI.switchDashTab('bank')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">📚</span><span>Library</span></button>
+        <button id="nav-mob-history" onclick="AppUI.switchDashTab('history')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">📊</span><span>Scores</span></button>
+        <button id="nav-mob-srs" onclick="AppUI.switchDashTab('srs')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">🔁</span><span>SRS</span></button>
+        <button id="nav-mob-mistakes" onclick="AppUI.switchDashTab('mistakes')" class="py-2.5 flex flex-col items-center gap-0.5 text-slate-500"><span class="text-base leading-none">★</span><span>Mistakes</span></button>
       </nav>
     </div>
   </div>
@@ -749,10 +953,52 @@
         </div>
 
         <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-          <div class="font-bold text-slate-900">⚡ NEET Speed &amp; Anki SRS Deck Options</div>
+          <div class="font-bold text-slate-900">🎨 Appearance &amp; Reading Mode</div>
+          <div class="flex items-center justify-between gap-2">
+            <label for="set-theme-select" class="font-semibold text-slate-700">Dashboard Theme</label>
+            <select id="set-theme-select" onchange="AppTheme.setTheme(this.value)" class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+              <option value="light">☀ Light</option>
+              <option value="dark">🌙 Dark</option>
+            </select>
+          </div>
+          <label class="flex items-center gap-2 cursor-pointer text-slate-700">
+            <input id="set-keep-light-exam" type="checkbox" checked onchange="AppTheme.setKeepLightExam(this.checked)" class="rounded text-indigo-600">
+            <span>Keep classic white NTA exam sheet during Test Mode</span>
+          </label>
+        </div>
+
+        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <div class="font-bold text-slate-900">🎯 Study Goals &amp; Exam Countdown</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="set-neet-date" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Target NEET Date</label>
+              <input id="set-neet-date" type="date" value="2027-05-02" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+            </div>
+            <div>
+              <label for="set-daily-goal" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Daily Question Goal</label>
+              <input id="set-daily-goal" type="number" min="10" max="500" value="60" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+          <div class="font-bold text-slate-900">⚡ NEET Speed &amp; Anki / FSRS Options</div>
           <div class="flex items-center justify-between gap-2">
             <label class="font-semibold text-slate-700">Target Time per Question (seconds)</label>
             <input id="set-pace-target" type="number" min="15" max="180" value="60" class="w-20 px-2 py-1 border rounded-lg font-bold text-center">
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200">
+            <div>
+              <label for="set-srs-algo" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Scheduling Engine</label>
+              <select id="set-srs-algo" class="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+                <option value="classic">Classic SM-2</option>
+                <option value="fsrs">FSRS-Lite Adaptive</option>
+              </select>
+            </div>
+            <div>
+              <label for="set-srs-daily-cap" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Daily Cap (0 = ∞)</label>
+              <input id="set-srs-daily-cap" type="number" min="0" max="500" value="0" class="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+            </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 border-t border-slate-200">
             <div>
@@ -790,7 +1036,10 @@
           <input id="set-gemini-key" type="password" placeholder="AIzaSy... (optional)" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs select-text">
         </div>
 
-        <button onclick="AppUI.saveAppSettings()" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl">Save Preferences</button>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="AppUI.openTrashFromSettings()" class="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded-xl">🗑 Open Trash Bin</button>
+          <button onclick="AppUI.saveAppSettings()" class="flex-1 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl">Save Preferences</button>
+        </div>
       </div>
     </div>
   </div>
@@ -849,21 +1098,43 @@
             <div class="truncate"><span class="text-gray-500 font-semibold">Test:</span> <span id="header-test-title" class="font-bold text-blue-800">Mock Test</span></div>
           </div>
         </div>
-        <div class="flex items-center gap-1 sm:gap-2 flex-none">
-          <button id="btn-save-exit" onclick="AppExam.saveAndExitSession()" title="Save progress and exit to Library" class="hidden px-2 py-1 text-[11px] sm:text-xs font-bold border border-amber-400 bg-amber-50 hover:bg-amber-100 rounded text-amber-900 whitespace-nowrap">← Save &amp; Exit</button>
-          <div class="flex items-center bg-gray-50 border border-gray-300 rounded overflow-hidden text-[11px] font-bold">
-            <button type="button" onclick="AppExam.zoomOut()" title="Zoom Out (Ctrl + -)" class="px-1.5 sm:px-2 py-1 hover:bg-gray-200 text-gray-700 leading-none">−</button>
-            <button type="button" id="portal-zoom-badge" onclick="AppExam.resetZoom()" title="Reset Zoom (Ctrl + 0)" class="px-1.5 py-1 hover:bg-gray-200 text-gray-800 font-mono text-[10px] sm:text-[11px] border-x border-gray-300 leading-none min-w-[38px] text-center">100%</button>
-            <button type="button" onclick="AppExam.zoomIn()" title="Zoom In (Ctrl + + / =)" class="px-1.5 sm:px-2 py-1 hover:bg-gray-200 text-gray-700 leading-none">+</button>
+        <div class="flex items-center gap-1 sm:gap-1.5 flex-none relative">
+          <button id="btn-save-exit" onclick="AppExam.saveAndExitSession()" title="Save progress and exit to Library" class="hidden px-2 py-1 text-[11px] sm:text-xs font-bold border border-amber-400 bg-amber-50 hover:bg-amber-100 rounded-lg text-amber-900 whitespace-nowrap">← Save &amp; Exit</button>
+
+          <!-- Sleek Aa / Tools Popover (Zoom, Zen Mode, Scratchpad, Shortcuts) -->
+          <div class="relative">
+            <button type="button" id="btn-exam-tools" onclick="AppExam.toggleToolsPopover()" title="Zoom, Zen Mode, Scratchpad & Shortcuts" class="px-2 py-1 text-[11px] sm:text-xs font-bold border border-gray-300 bg-gray-50 hover:bg-gray-100 rounded-lg text-gray-800 flex items-center gap-1 whitespace-nowrap">
+              <span>Aa</span><span class="hidden sm:inline">/ Tools</span>
+            </button>
+            <div id="exam-tools-popover" class="hidden absolute right-0 top-full mt-1.5 w-60 bg-white border border-slate-200 rounded-2xl shadow-2xl p-3 z-50 space-y-2.5 text-xs">
+              <div>
+                <div class="text-[10px] font-bold text-slate-400 uppercase mb-1">Portal Zoom</div>
+                <div class="flex items-center bg-slate-50 border border-slate-300 rounded-xl overflow-hidden font-bold">
+                  <button type="button" onclick="AppExam.zoomOut()" title="Zoom Out (Ctrl + -)" class="flex-1 py-1.5 hover:bg-slate-200 text-slate-700 leading-none">−</button>
+                  <button type="button" id="portal-zoom-badge" onclick="AppExam.resetZoom()" title="Reset Zoom (Ctrl + 0)" class="px-3 py-1.5 hover:bg-slate-200 text-slate-800 font-mono text-[11px] border-x border-slate-300 leading-none min-w-[54px] text-center">100%</button>
+                  <button type="button" onclick="AppExam.zoomIn()" title="Zoom In (Ctrl + + / =)" class="flex-1 py-1.5 hover:bg-slate-200 text-slate-700 leading-none">+</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 gap-1.5 pt-1 border-t border-slate-100">
+                <button type="button" id="btn-zen-toggle" onclick="AppTheme.toggleZenMode()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-slate-800 font-bold text-left transition">🧘 Zen Mode</button>
+                <button type="button" onclick="AppExam.closeToolsPopover(); AppTools.toggleScratchpad()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-slate-800 font-bold text-left flex items-center justify-between">
+                  <span>✍ Scratchpad</span><kbd class="text-[10px] font-mono text-slate-400">X</kbd>
+                </button>
+                <button type="button" onclick="AppExam.closeToolsPopover(); AppTools.openShortcuts()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 text-slate-800 font-bold text-left flex items-center justify-between">
+                  <span>? Shortcuts</span><kbd class="text-[10px] font-mono text-slate-400">?</kbd>
+                </button>
+              </div>
+            </div>
           </div>
-          <div class="flex items-center gap-1 bg-gray-50 border border-gray-300 px-1.5 sm:px-2 py-1 rounded">
+
+          <div id="exam-timer-pill" class="flex items-center gap-1 bg-gray-50 border border-gray-300 px-1.5 sm:px-2 py-1 rounded-lg">
             <span class="text-[10px] text-gray-500 uppercase font-bold hidden md:inline">Time:</span>
             <span id="timer-display" class="bg-cyan-600 text-white font-mono font-bold px-1.5 py-0.5 rounded text-xs sm:text-sm tracking-wider shadow-inner">00:00</span>
           </div>
-          <button onclick="AppExam.togglePause()" class="px-2 py-1 text-xs font-semibold border border-gray-400 bg-white hover:bg-gray-100 rounded text-gray-700 flex items-center gap-1">
+          <button onclick="AppExam.togglePause()" title="Pause test" class="px-2 py-1 text-xs font-semibold border border-gray-400 bg-white hover:bg-gray-100 rounded-lg text-gray-700 flex items-center gap-1">
             <span id="pause-icon">⏸</span>
           </button>
-          <button onclick="AppExam.toggleMobilePalette()" class="lg:hidden px-2 py-1 text-xs font-semibold bg-blue-700 text-white rounded flex items-center gap-1">
+          <button onclick="AppExam.toggleMobilePalette()" class="lg:hidden px-2 py-1 text-xs font-semibold bg-blue-700 text-white rounded-lg flex items-center gap-1">
             <span>Palette</span>
             <span id="mobile-badge" class="bg-white text-blue-900 text-[10px] px-1 rounded-full font-bold">1</span>
           </button>
@@ -872,7 +1143,7 @@
     </header>
 
     <main class="flex-1 flex overflow-hidden relative">
-      <section class="flex-1 flex flex-col bg-white overflow-hidden border-r border-gray-300">
+      <section class="flex-1 flex flex-col bg-white overflow-hidden border-r border-gray-300 relative">
         <div class="bg-gray-100 border-b border-gray-300 px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-between gap-1.5 flex-none text-xs">
           <div class="flex items-center gap-1.5">
             <span class="font-bold text-gray-900">Q.No:</span>
@@ -884,19 +1155,16 @@
           </div>
           <div class="text-[11px] text-gray-600 flex items-center gap-2">
             <span class="hidden sm:inline">Marks: <strong class="text-green-700">+4.0</strong> / <strong class="text-red-600">-1.0</strong></span>
-            <span>Spent: <strong id="q-timer-badge" class="text-gray-800 font-mono bg-white px-1.5 border rounded">00:00</strong></span>
+            <span id="q-spent-wrap">Spent: <strong id="q-timer-badge" class="text-gray-800 font-mono bg-white px-1.5 border rounded">00:00</strong></span>
           </div>
         </div>
         <div id="in-test-tag-pills" class="hidden flex flex-wrap gap-1 px-3 py-1.5 bg-indigo-50/70 border-b border-indigo-100 flex-none"></div>
 
         <div id="in-test-note-drawer" class="hidden bg-blue-50/90 border-b border-blue-200 px-3 py-2 flex-none space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex flex-wrap gap-1 text-[10px] font-bold">
-              <span class="text-blue-900 mr-1">Quick tags:</span>
-              <button onclick="AppExam.appendQuickTag('Guess')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Guess</button>
-              <button onclick="AppExam.appendQuickTag('Doubt')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Doubt</button>
-              <button onclick="AppExam.appendQuickTag('Lengthy')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Lengthy</button>
-              <button onclick="AppExam.appendQuickTag('Formula Forgot')" class="px-1.5 py-0.5 bg-white border border-blue-300 rounded text-blue-800 hover:bg-blue-100">+ Formula</button>
+            <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+              <span class="text-blue-900">Personal note:</span>
+              <button type="button" onclick="AppExam.openInTestTags()" class="px-2 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded">🏷 Custom Tags</button>
             </div>
             <button onclick="AppExam.toggleInTestNoteDrawer()" class="text-xs font-bold text-blue-900">Done</button>
           </div>
@@ -952,6 +1220,25 @@
           <div id="palette-grid" class="grid grid-cols-5 gap-1.5"></div>
         </div>
       </aside>
+
+      <!-- Collapsible Rough Scratchpad Canvas Drawer (shortcut: X) -->
+      <div id="scratchpad-drawer" class="hidden fixed inset-x-2 bottom-2 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[440px] h-[300px] sm:h-[340px] z-[60] bg-white border-2 border-slate-300 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        <div class="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2 flex-none text-[11px]">
+          <span class="font-extrabold">✍ Rough Scratchpad</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="AppTools.setScratchpadColor('#0f172a')" title="Black pen" class="w-4 h-4 rounded-full bg-slate-950 border-2 border-white"></button>
+            <button type="button" onclick="AppTools.setScratchpadColor('#1d4ed8')" title="Blue pen" class="w-4 h-4 rounded-full bg-blue-600 border border-white"></button>
+            <button type="button" onclick="AppTools.setScratchpadColor('#dc2626')" title="Red pen" class="w-4 h-4 rounded-full bg-red-600 border border-white"></button>
+            <button type="button" id="pad-eraser-btn" onclick="AppTools.toggleScratchpadEraser()" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 font-bold">Eraser</button>
+            <button type="button" onclick="AppTools.undoScratchpad()" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 font-bold">Undo</button>
+            <button type="button" onclick="AppTools.clearScratchpad()" class="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600 font-bold">Clear</button>
+            <button type="button" onclick="AppTools.toggleScratchpad()" class="px-1.5 text-base leading-none hover:text-amber-300">&times;</button>
+          </div>
+        </div>
+        <div class="flex-1 bg-white relative touch-none">
+          <canvas id="scratchpad-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -1050,6 +1337,8 @@
           <div id="r-time-wasters" class="text-sm font-extrabold text-amber-900">0 Qs</div>
         </div>
       </div>
+
+      <div id="scorecard-deep-analytics" class="space-y-3"></div>
 
       <div class="bg-white rounded-2xl border border-indigo-200 p-4 shadow-xs print-hide space-y-2.5">
         <div class="font-extrabold text-xs sm:text-sm text-indigo-950">🎯 Smart Reattempt — Drill Only Specific Questions:</div>
@@ -1163,6 +1452,9 @@
   <script src="./js/exam.js"></script>
   <script src="./js/library.js"></script>
   <script src="./js/ota.js"></script>
+  <script src="./js/theme.js"></script>
+  <script src="./js/analytics.js"></script>
+  <script src="./js/tools.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>
