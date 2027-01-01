@@ -3,6 +3,10 @@
 // =====================================================================
 window.AppExam = (() => {
   const SESSION_KEY = 'NTA_CBT_AIR1_ACTIVE_SESSION';
+  const PORTAL_ZOOM_KEY = 'NTA_CBT_PORTAL_ZOOM';
+  const ZOOM_MIN = 0.6;
+  const ZOOM_MAX = 3.0;
+  const ZOOM_STEP = 0.15;
 
   let QUESTIONS_DATA = [];
   let ACTIVE_META = {
@@ -21,11 +25,22 @@ window.AppExam = (() => {
   };
   let LAST_ATTEMPT = null;
   let timerInterval = null;
+  let lastIdbDraftSaveAt = 0;
+  let portalZoom = loadSavedZoom();
+
+  function loadSavedZoom() {
+    try {
+      const v = parseFloat(localStorage.getItem(PORTAL_ZOOM_KEY));
+      if (Number.isFinite(v) && v >= ZOOM_MIN && v <= ZOOM_MAX) return Math.round(v * 100) / 100;
+    } catch (e) {}
+    return 1.0;
+  }
 
   let state = {
     isStarted: false,
     isPaused: false,
     isFinished: false,
+    draftId: null,
     cur: 0,
     remTime: 5400,
     ans: {},
@@ -58,6 +73,9 @@ window.AppExam = (() => {
       const qKey = existingMeta.qKey || (window.AppDB && AppDB.makeQuestionKey
         ? AppDB.makeQuestionKey(srcTestId, srcQIdx, text)
         : `qk_${srcTestId}_${srcQIdx}`);
+      const askedCount = (window.AppDB && typeof AppDB.parseAskedCount === 'function')
+        ? AppDB.parseAskedCount({ ...q, text, _meta: existingMeta })
+        : (existingMeta.askedCount ?? null);
       return {
         id: i + 1,
         text,
@@ -66,6 +84,7 @@ window.AppExam = (() => {
         options: Array.isArray(q.options) ? q.options : [],
         correct: typeof q.correct === 'number' ? q.correct : 0,
         solution: q.explanation || q.solution || 'No explanation provided.',
+        askedCount,
         _meta: {
           qKey,
           sourceTestId: srcTestId,
@@ -73,7 +92,8 @@ window.AppExam = (() => {
           sourceTitle: existingMeta.sourceTitle || ctx.title || 'Mock Test',
           subjectId: existingMeta.subjectId || ctx.subjectId || null,
           chapterId: existingMeta.chapterId || ctx.chapterId || null,
-          classLevel: existingMeta.classLevel !== undefined ? existingMeta.classLevel : (ctx.classLevel ?? null)
+          classLevel: existingMeta.classLevel !== undefined ? existingMeta.classLevel : (ctx.classLevel ?? null),
+          askedCount
         }
       };
     });
@@ -203,6 +223,7 @@ window.AppExam = (() => {
       isStarted: true,
       isPaused: false,
       isFinished: false,
+      draftId: `draft_${finalMeta.sourceTestId || finalMeta.id || 'custom'}_${Date.now()}`,
       cur: 0,
       remTime: (finalMeta.duration || 90) * 60,
       ans: {},
@@ -221,8 +242,105 @@ window.AppExam = (() => {
       state.timeSpent[i] = 0;
     }
 
-    saveSession();
+    saveSession({ forceIdb: true });
     launchExamUI();
+  }
+
+  function buildDraftRecord() {
+    const sourceTestId = ACTIVE_META.sourceTestId || ACTIVE_META.id || null;
+    const totalElapsed = Object.values(state.timeSpent || {}).reduce((a, b) => a + (b || 0), 0);
+    return {
+      id: state.draftId || `draft_${sourceTestId || 'custom'}_${Date.now()}`,
+      sourceTestId,
+      testId: sourceTestId || ACTIVE_META.id,
+      folderId: ACTIVE_META.folderId || 'fld_physics',
+      subjectId: ACTIVE_META.subjectId || null,
+      chapterId: ACTIVE_META.chapterId || null,
+      classLevel: ACTIVE_META.classLevel ?? null,
+      title: ACTIVE_META.title || 'Mock Test',
+      subject: ACTIVE_META.subject || 'Physics',
+      attemptName: ACTIVE_META.attemptName || '',
+      filterLabel: ACTIVE_META.filterLabel || 'All Questions',
+      mode: normalizeMode(ACTIVE_META.mode),
+      status: state.isFinished ? 'completed' : 'in_progress',
+      cur: state.cur || 0,
+      ans: { ...state.ans },
+      stat: { ...state.stat },
+      timeSpent: { ...state.timeSpent },
+      elapsedSec: totalElapsed,
+      remTime: state.remTime,
+      stars: { ...state.stars },
+      notes: { ...state.notes },
+      srsFlags: { ...state.srsFlags },
+      tutorChecked: { ...state.tutorChecked },
+      questionKeys: QUESTIONS_DATA.map((q, i) => (q._meta && q._meta.qKey) || AppDB.makeQuestionKey(sourceTestId || ACTIVE_META.id, i, q.text)),
+      questions: QUESTIONS_DATA,
+      candidate: state.candidate,
+      meta: { ...ACTIVE_META },
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  async function resumeDraft(draftId) {
+    try {
+      const draft = await AppDB.getDraft(draftId);
+      if (!draft || draft.status !== 'in_progress' || !Array.isArray(draft.questions) || draft.questions.length === 0) {
+        return window.showToast('Saved draft is no longer available.', 'warn');
+      }
+      ACTIVE_META = {
+        ...ACTIVE_META,
+        ...(draft.meta || {}),
+        id: draft.sourceTestId || draft.testId || (draft.meta && draft.meta.id),
+        sourceTestId: draft.sourceTestId || draft.testId || (draft.meta && draft.meta.sourceTestId),
+        folderId: draft.folderId || ACTIVE_META.folderId,
+        subjectId: draft.subjectId || null,
+        chapterId: draft.chapterId || null,
+        classLevel: draft.classLevel ?? null,
+        title: draft.title || 'Mock Test',
+        subject: draft.subject || 'Physics',
+        mode: normalizeMode(draft.mode),
+        attemptName: draft.attemptName || '',
+        filterLabel: draft.filterLabel || 'All Questions'
+      };
+      QUESTIONS_DATA = normalizeQuestions(draft.questions, ACTIVE_META);
+      const safeCur = Math.min(Math.max(0, Number(draft.cur) || 0), QUESTIONS_DATA.length - 1);
+      state = {
+        isStarted: true,
+        isPaused: false,
+        isFinished: false,
+        draftId: draft.id,
+        cur: safeCur,
+        remTime: Number.isFinite(draft.remTime) ? draft.remTime : (ACTIVE_META.duration || 90) * 60,
+        ans: { ...(draft.ans || {}) },
+        stat: { ...(draft.stat || {}) },
+        timeSpent: { ...(draft.timeSpent || {}) },
+        stars: { ...(draft.stars || {}) },
+        notes: { ...(draft.notes || {}) },
+        srsFlags: { ...(draft.srsFlags || {}) },
+        tutorChecked: { ...(draft.tutorChecked || {}) },
+        candidate: draft.candidate || AppDB.getSettings().candidateName || 'CANDIDATE 101',
+        meta: { ...ACTIVE_META }
+      };
+      saveSession({ forceIdb: false });
+      launchExamUI();
+      window.showToast(`Resumed at Q${safeCur + 1} / ${QUESTIONS_DATA.length}!`, 'success');
+    } catch (e) {
+      window.showToast('Could not resume saved session.', 'error');
+    }
+  }
+
+  async function discardDraft(draftId) {
+    try {
+      await AppDB.discardDraft(draftId);
+      if (state.draftId === draftId) {
+        state.draftId = null;
+        localStorage.removeItem(SESSION_KEY);
+      }
+      const cfg = AppDB.getSettings();
+      if (cfg.driveUrl && cfg.autoBackupDrive) AppSync.runFullDriveSync(true);
+      if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
+      window.showToast('Draft discarded.', 'info');
+    } catch (e) {}
   }
 
   function resumeSavedTest() {
@@ -230,14 +348,19 @@ window.AppExam = (() => {
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      QUESTIONS_DATA = parsed.questions || [];
       ACTIVE_META = parsed.meta || ACTIVE_META;
+      QUESTIONS_DATA = normalizeQuestions(parsed.questions || [], ACTIVE_META);
+      const safeCur = Math.min(Math.max(0, Number(parsed.cur) || 0), Math.max(0, QUESTIONS_DATA.length - 1));
       state = {
         stars: {},
         notes: {},
         srsFlags: {},
         tutorChecked: {},
+        draftId: parsed.draftId || null,
         ...parsed,
+        cur: safeCur,
+        isStarted: true,
+        isFinished: false,
         isPaused: false
       };
       launchExamUI();
@@ -247,21 +370,106 @@ window.AppExam = (() => {
   }
 
   function discardSavedState() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.draftId && window.AppDB && AppDB.discardDraft) {
+          AppDB.discardDraft(parsed.draftId).catch(() => {});
+        }
+      }
+    } catch (e) {}
     localStorage.removeItem(SESSION_KEY);
-    document.getElementById('resume-banner').classList.add('hidden');
+    const banner = document.getElementById('resume-banner');
+    if (banner) banner.classList.add('hidden');
+    if (window.refreshAllDashboardViews) window.refreshAllDashboardViews();
   }
 
-  function saveSession() {
+  function saveSession({ forceIdb = false } = {}) {
     if (!state.isStarted || state.isFinished) return;
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify({ ...state, questions: QUESTIONS_DATA }));
     } catch (e) {}
+    const now = Date.now();
+    if (forceIdb || (now - lastIdbDraftSaveAt) >= 5000) {
+      lastIdbDraftSaveAt = now;
+      if (window.AppDB && typeof AppDB.saveDraft === 'function' && QUESTIONS_DATA.length > 0) {
+        if (!state.draftId) {
+          state.draftId = `draft_${ACTIVE_META.sourceTestId || ACTIVE_META.id || 'custom'}_${now}`;
+        }
+        AppDB.saveDraft(buildDraftRecord()).catch(() => {});
+      }
+    }
+  }
+
+  async function saveAndExitSession() {
+    if (!state.isStarted || state.isFinished) {
+      document.getElementById('setup-screen').classList.remove('hidden');
+      return;
+    }
+    if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
+    saveSession({ forceIdb: true });
+    if (window.AppDB && typeof AppDB.saveDraft === 'function' && QUESTIONS_DATA.length > 0) {
+      try { await AppDB.saveDraft(buildDraftRecord()); } catch (e) {}
+    }
+    state.isStarted = false;
+    state.isPaused = false;
+    document.getElementById('pause-modal').classList.add('hidden');
+    document.getElementById('in-test-note-drawer').classList.add('hidden');
+    document.getElementById('setup-screen').classList.remove('hidden');
+    document.getElementById('results-screen').classList.add('hidden');
+    document.getElementById('interactive-review-screen').classList.add('hidden');
+    const cfg = AppDB.getSettings();
+    if (cfg.driveUrl && cfg.autoBackupDrive) AppSync.runFullDriveSync(true);
+    if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
+    if (window.AppUI && window.AppUI.switchDashTab) window.AppUI.switchDashTab('bank');
+    window.showToast('Progress auto-saved! Tap Resume anytime to continue.', 'success');
+  }
+
+  // ---------------- IN-PORTAL ZOOM ENGINE (60% – 300%) ----------------
+  function applyPortalZoom(nextZoom, save = true) {
+    const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(nextZoom * 100) / 100));
+    portalZoom = clamped;
+    const pct = Math.round(clamped * 100);
+    const qWrap = document.getElementById('q-zoom-wrapper');
+    if (qWrap) {
+      qWrap.style.zoom = String(clamped);
+    }
+    const revWrap = document.getElementById('rev-zoom-wrapper');
+    if (revWrap) {
+      revWrap.style.zoom = String(clamped);
+    }
+    const badge = document.getElementById('portal-zoom-badge');
+    if (badge) badge.innerText = `${pct}%`;
+    const revBadge = document.getElementById('rev-zoom-badge');
+    if (revBadge) revBadge.innerText = `${pct}%`;
+    if (save) {
+      try { localStorage.setItem(PORTAL_ZOOM_KEY, String(clamped)); } catch (e) {}
+    }
+  }
+
+  function zoomIn() {
+    applyPortalZoom(portalZoom + ZOOM_STEP, true);
+  }
+
+  function zoomOut() {
+    applyPortalZoom(portalZoom - ZOOM_STEP, true);
+  }
+
+  function resetZoom() {
+    applyPortalZoom(1.0, true);
+  }
+
+  function getZoomLevel() {
+    return portalZoom;
   }
 
   function launchExamUI() {
     document.getElementById('setup-screen').classList.add('hidden');
     document.getElementById('results-screen').classList.add('hidden');
     document.getElementById('interactive-review-screen').classList.add('hidden');
+    const resumeBanner = document.getElementById('resume-banner');
+    if (resumeBanner) resumeBanner.classList.add('hidden');
 
     const isPractice = normalizeMode(ACTIVE_META.mode) === 'practice';
     document.getElementById('header-candidate-name').innerText = state.candidate;
@@ -269,6 +477,12 @@ window.AppExam = (() => {
     document.getElementById('header-test-title').innerText = `${ACTIVE_META.subject} — ${ACTIVE_META.title}${modeTag}`;
     document.getElementById('pal-section-name').innerText = `SECTION: ${ACTIVE_META.subject}`;
     document.getElementById('pal-total').innerText = QUESTIONS_DATA.length + ' MCQs';
+
+    const saveExitBtn = document.getElementById('btn-save-exit');
+    if (saveExitBtn) {
+      saveExitBtn.classList.remove('hidden');
+      saveExitBtn.innerText = isPractice ? '← Save & Exit' : '← Save';
+    }
 
     const submitBtn = document.getElementById('btn-exam-submit');
     if (submitBtn) {
@@ -278,6 +492,7 @@ window.AppExam = (() => {
         : 'px-5 sm:px-6 py-1.5 bg-[#5cb85c] hover:bg-[#4cae4c] text-white font-bold text-xs sm:text-sm uppercase rounded shadow border border-[#4cae4c]';
     }
 
+    applyPortalZoom(portalZoom, false);
     initPalette();
     loadQ(state.cur);
     startTimer();
@@ -287,7 +502,7 @@ window.AppExam = (() => {
     if (timerInterval) clearInterval(timerInterval);
     const isPractice = normalizeMode(ACTIVE_META.mode) === 'practice';
     timerInterval = setInterval(() => {
-      if (state.isPaused || state.isFinished) return;
+      if (state.isPaused || state.isFinished || !state.isStarted) return;
       if (!isPractice) {
         state.remTime--;
       }
@@ -297,7 +512,7 @@ window.AppExam = (() => {
         state.remTime = 0;
         finalSubmit();
       } else {
-        saveSession();
+        saveSession({ forceIdb: false });
       }
     }, 1000);
   }
@@ -337,7 +552,7 @@ window.AppExam = (() => {
     state.isPaused = !state.isPaused;
     document.getElementById('pause-modal').classList.toggle('hidden', !state.isPaused);
     document.getElementById('pause-icon').innerText = state.isPaused ? '▶' : '⏸';
-    saveSession();
+    saveSession({ forceIdb: true });
   }
 
   function initPalette() {
@@ -382,6 +597,7 @@ window.AppExam = (() => {
     const payload = getQuestionTagPayload(q, state.cur);
     AppTags.openQuickTagModal(payload, () => {
       updateInTestTagUI();
+      saveSession({ forceIdb: true });
     });
   }
 
@@ -474,7 +690,7 @@ window.AppExam = (() => {
     updatePal();
     updateTimeUI();
     if (window.renderMath) window.renderMath(document.getElementById('q-area'));
-    saveSession();
+    saveSession({ forceIdb: true });
   }
 
   function selectOption(i) {
@@ -511,7 +727,7 @@ window.AppExam = (() => {
 
   function saveInTestNote() {
     state.notes[state.cur] = document.getElementById('in-test-note-input').value;
-    saveSession();
+    saveSession({ forceIdb: true });
     const hasNote = !!(state.notes[state.cur] && state.notes[state.cur].trim());
     const noteBtn = document.getElementById('btn-in-test-note');
     noteBtn.innerText = hasNote ? '📝 Note*' : '📝 Note';
@@ -590,8 +806,13 @@ window.AppExam = (() => {
   async function finalSubmit() {
     clearInterval(timerInterval);
     state.isFinished = true;
+    const completedDraftId = state.draftId;
+    state.draftId = null;
     closeSubmitModal();
     localStorage.removeItem(SESSION_KEY);
+    if (completedDraftId && window.AppDB && typeof AppDB.completeDraft === 'function') {
+      try { await AppDB.completeDraft(completedDraftId); } catch (e) {}
+    }
     document.getElementById('in-test-note-drawer').classList.add('hidden');
 
     let cor = 0, wrg = 0, un = 0, totTime = 0, corTime = 0, wrgTime = 0, timeWasters = 0;
@@ -881,6 +1102,7 @@ window.AppExam = (() => {
   function openInteractiveReview(initialFilter = 'all') {
     document.getElementById('results-screen').classList.add('hidden');
     document.getElementById('interactive-review-screen').classList.remove('hidden');
+    applyPortalZoom(portalZoom, false);
     setReviewFilter(initialFilter);
   }
 
@@ -1117,8 +1339,54 @@ window.AppExam = (() => {
   function getLastAttempt() { return LAST_ATTEMPT; }
   function isExamActive() { return !!(state.isStarted && !state.isFinished); }
 
+  function isPortalZoomContext() {
+    const setupEl = document.getElementById('setup-screen');
+    const resEl = document.getElementById('results-screen');
+    const revEl = document.getElementById('interactive-review-screen');
+    const setupHidden = !setupEl || setupEl.classList.contains('hidden');
+    const resHidden = !resEl || resEl.classList.contains('hidden');
+    const revVisible = !!(revEl && !revEl.classList.contains('hidden'));
+    return (setupHidden && resHidden) || revVisible;
+  }
+
+  // Persist active draft immediately when app is backgrounded, hidden, or closed
+  const flushDraftOnExit = () => {
+    if (state.isStarted && !state.isFinished) {
+      saveSession({ forceIdb: true });
+    }
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushDraftOnExit();
+  });
+  window.addEventListener('pagehide', flushDraftOnExit);
+  window.addEventListener('beforeunload', flushDraftOnExit);
+
+  // Capture-phase Zoom Shortcuts: Ctrl/Cmd + (+, =, NumpadAdd), (-, _, NumpadSubtract), (0, Numpad0)
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const isZoomIn = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' || e.code === 'Equal';
+    const isZoomOut = e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract' || e.code === 'Minus';
+    const isZoomReset = e.key === '0' || e.code === 'Numpad0' || e.code === 'Digit0';
+    if (!isZoomIn && !isZoomOut && !isZoomReset) return;
+
+    if (isPortalZoomContext()) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isZoomIn) zoomIn();
+      else if (isZoomOut) zoomOut();
+      else resetZoom();
+    } else if (window.desktopBridge && typeof window.desktopBridge.getZoomFactor === 'function' && typeof window.desktopBridge.setZoomFactor === 'function') {
+      e.preventDefault();
+      e.stopPropagation();
+      const cur = window.desktopBridge.getZoomFactor() || 1.0;
+      const next = isZoomReset ? 1.0 : isZoomIn ? Math.min(3.5, cur + 0.15) : Math.max(0.5, cur - 0.15);
+      window.desktopBridge.setZoomFactor(Math.round(next * 100) / 100);
+    }
+  }, true);
+
   // Windows / Desktop Keyboard Shortcuts during active Exam
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!state.isStarted || state.isPaused || state.isFinished) return;
     if (!document.getElementById('setup-screen').classList.contains('hidden')) return;
     const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
@@ -1154,9 +1422,17 @@ window.AppExam = (() => {
     getLoadedQuestions,
     checkExistingSession,
     startTest,
+    resumeDraft,
+    discardDraft,
     resumeSavedTest,
     discardSavedState,
+    saveAndExitSession,
     togglePause,
+    applyPortalZoom,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    getZoomLevel,
     selectOption,
     checkTutorNow,
     toggleInTestStar,

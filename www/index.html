@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -61,6 +61,18 @@
     .math-inline-wrap { display: inline; }
     .katex { max-width: 100%; }
     #q-area, #rev-q-text, #srs-drill-qtext, .solution-card { overflow-wrap: anywhere; }
+    #q-area, #rev-scroll-area {
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    #q-zoom-wrapper, #rev-zoom-wrapper {
+      transform-origin: top left;
+      min-width: 0;
+    }
+    #q-zoom-wrapper img, #q-zoom-wrapper svg, #rev-zoom-wrapper img, #rev-zoom-wrapper svg {
+      max-width: 100%;
+      height: auto;
+    }
 
     /* Clean Multi-Page Print Layout + Filtered Mistakes-Only Print Mode */
     @media print {
@@ -133,6 +145,18 @@
       </div>
 
       <div class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+        <!-- Resume Incomplete Draft Banner (shown when an active draft exists for this test) -->
+        <div id="launch-draft-banner" class="hidden p-3 bg-amber-50 border border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-extrabold text-amber-950 text-xs">⏯ Incomplete Session Found</div>
+            <div id="launch-draft-meta" class="text-[11px] text-amber-800 mt-0.5 truncate">Resume right where you left off</div>
+          </div>
+          <div class="flex items-center gap-1.5 flex-none">
+            <button type="button" onclick="AppLibrary.discardLaunchDraft()" class="px-2.5 py-1.5 bg-white border border-amber-300 text-red-700 hover:bg-red-50 rounded-xl text-[11px] font-bold">Discard</button>
+            <button type="button" onclick="AppLibrary.resumeLaunchDraft()" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-extrabold shadow-xs">▶ Resume</button>
+          </div>
+        </div>
+
         <!-- Mode Selector -->
         <div class="space-y-1.5">
           <div class="text-[11px] font-extrabold text-slate-500 uppercase tracking-wide">Choose Mode</div>
@@ -162,6 +186,29 @@
             </div>
             <div id="launch-tag-chips" class="flex flex-wrap gap-1.5"></div>
           </div>
+        </div>
+
+        <!-- Repeat Frequency [Asked N×] Filter -->
+        <div id="launch-asked-section" class="space-y-2 pt-2 border-t border-slate-100">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-[11px] font-extrabold text-slate-500 uppercase tracking-wide">Repeat Frequency [Asked N&times;]</div>
+            <span id="launch-asked-summary" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">0 tagged</span>
+          </div>
+          <div id="launch-asked-presets" class="flex flex-wrap gap-1.5"></div>
+          <div class="grid grid-cols-2 gap-2 items-end bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+            <div>
+              <label for="launch-asked-min" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Custom Min (&times;)</label>
+              <input id="launch-asked-min" type="number" min="1" max="999" placeholder="e.g. 2" oninput="AppLibrary.setLaunchAskedRange()" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            </div>
+            <div>
+              <label for="launch-asked-max" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Custom Max (&times;)</label>
+              <input id="launch-asked-max" type="number" min="1" max="999" placeholder="e.g. 10" oninput="AppLibrary.setLaunchAskedRange()" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            </div>
+          </div>
+          <label id="launch-asked-untagged-wrap" class="flex items-center gap-2 text-[11px] font-semibold text-slate-600 cursor-pointer">
+            <input id="launch-asked-include-untagged" type="checkbox" onchange="AppLibrary.toggleLaunchIncludeUntagged()" class="rounded text-indigo-600">
+            <span id="launch-asked-untagged-label">Include untagged questions (no [Asked N&times;] tag)</span>
+          </label>
         </div>
 
         <!-- Options Row -->
@@ -537,6 +584,7 @@
                     <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">S</kbd> ★ Star Q</div>
                     <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">N</kbd> 📝 In-Test Note</div>
                     <div><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">T</kbd> 🏷 Tag Q</div>
+                    <div class="col-span-2"><kbd class="px-1.5 py-0.5 bg-white/15 rounded font-mono">Ctrl + + / − / 0</kbd> Zoom (60%–300%)</div>
                   </div>
                 </div>
               </div>
@@ -793,7 +841,7 @@
   <!-- =================================================================== -->
   <div id="exam-shell" class="flex-1 flex flex-col overflow-hidden">
     <header class="bg-white border-b border-gray-300 shadow-sm flex-none">
-      <div class="max-w-7xl mx-auto px-2 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-1 sm:gap-2">
+      <div class="max-w-7xl mx-auto px-2 sm:px-4 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
         <div class="flex items-center gap-2 sm:gap-3 min-w-0">
           <div class="w-8 h-8 sm:w-9 sm:h-9 bg-gray-200 rounded border border-gray-300 flex items-center justify-center text-sm flex-none">👤</div>
           <div class="leading-tight text-[11px] sm:text-xs truncate">
@@ -801,8 +849,14 @@
             <div class="truncate"><span class="text-gray-500 font-semibold">Test:</span> <span id="header-test-title" class="font-bold text-blue-800">Mock Test</span></div>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 sm:gap-3 flex-none">
-          <div class="flex items-center gap-1 bg-gray-50 border border-gray-300 px-2 py-1 rounded">
+        <div class="flex items-center gap-1 sm:gap-2 flex-none">
+          <button id="btn-save-exit" onclick="AppExam.saveAndExitSession()" title="Save progress and exit to Library" class="hidden px-2 py-1 text-[11px] sm:text-xs font-bold border border-amber-400 bg-amber-50 hover:bg-amber-100 rounded text-amber-900 whitespace-nowrap">← Save &amp; Exit</button>
+          <div class="flex items-center bg-gray-50 border border-gray-300 rounded overflow-hidden text-[11px] font-bold">
+            <button type="button" onclick="AppExam.zoomOut()" title="Zoom Out (Ctrl + -)" class="px-1.5 sm:px-2 py-1 hover:bg-gray-200 text-gray-700 leading-none">−</button>
+            <button type="button" id="portal-zoom-badge" onclick="AppExam.resetZoom()" title="Reset Zoom (Ctrl + 0)" class="px-1.5 py-1 hover:bg-gray-200 text-gray-800 font-mono text-[10px] sm:text-[11px] border-x border-gray-300 leading-none min-w-[38px] text-center">100%</button>
+            <button type="button" onclick="AppExam.zoomIn()" title="Zoom In (Ctrl + + / =)" class="px-1.5 sm:px-2 py-1 hover:bg-gray-200 text-gray-700 leading-none">+</button>
+          </div>
+          <div class="flex items-center gap-1 bg-gray-50 border border-gray-300 px-1.5 sm:px-2 py-1 rounded">
             <span class="text-[10px] text-gray-500 uppercase font-bold hidden md:inline">Time:</span>
             <span id="timer-display" class="bg-cyan-600 text-white font-mono font-bold px-1.5 py-0.5 rounded text-xs sm:text-sm tracking-wider shadow-inner">00:00</span>
           </div>
@@ -849,13 +903,15 @@
           <input id="in-test-note-input" oninput="AppExam.saveInTestNote()" type="text" placeholder="Write a quick comment on this question (saved automatically for Review)..." class="w-full px-2.5 py-1.5 bg-white border border-blue-300 rounded text-xs select-text focus:outline-none focus:ring-2 focus:ring-blue-500">
         </div>
 
-        <div class="flex-1 overflow-y-auto p-3.5 sm:p-6 text-sm sm:text-base select-text" id="q-area">
-          <div id="question-text" class="text-gray-900 leading-relaxed font-medium mb-5"></div>
-          <div id="options-container" class="space-y-2.5 max-w-3xl"></div>
+        <div class="flex-1 overflow-auto p-3.5 sm:p-6 text-sm sm:text-base select-text" id="q-area">
+          <div id="q-zoom-wrapper">
+            <div id="question-text" class="text-gray-900 leading-relaxed font-medium mb-5"></div>
+            <div id="options-container" class="space-y-2.5 max-w-3xl"></div>
 
-          <div id="tutor-mode-bar" class="hidden mt-4 max-w-3xl">
-            <button onclick="AppExam.checkTutorNow()" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold text-xs shadow">Check Answer Instantly</button>
-            <div id="tutor-solution-box" class="hidden mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs sm:text-sm text-amber-950"></div>
+            <div id="tutor-mode-bar" class="hidden mt-4 max-w-3xl">
+              <button onclick="AppExam.checkTutorNow()" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold text-xs shadow">Check Answer Instantly</button>
+              <div id="tutor-solution-box" class="hidden mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs sm:text-sm text-amber-950"></div>
+            </div>
           </div>
         </div>
 
@@ -1017,10 +1073,15 @@
   <!-- INTERACTIVE REVIEW SCREEN                                           -->
   <!-- =================================================================== -->
   <div id="interactive-review-screen" class="hidden fixed inset-0 z-50 bg-white flex flex-col">
-    <div class="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 flex justify-between items-center shadow-xs">
+    <div class="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 flex flex-wrap justify-between items-center gap-2 shadow-xs">
       <button onclick="AppExam.closeInteractiveReview()" class="text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900">&lt; Scorecard</button>
       <div class="font-extrabold text-slate-900 text-sm sm:text-base">Interactive Review</div>
-      <div class="flex gap-1.5 flex-wrap">
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <div class="flex items-center bg-slate-50 border border-slate-300 rounded-lg overflow-hidden text-[11px] font-bold">
+          <button type="button" onclick="AppExam.zoomOut()" title="Zoom Out (Ctrl + -)" class="px-1.5 sm:px-2 py-1 hover:bg-slate-200 text-slate-700 leading-none">−</button>
+          <button type="button" id="rev-zoom-badge" onclick="AppExam.resetZoom()" title="Reset Zoom (Ctrl + 0)" class="px-1.5 py-1 hover:bg-slate-200 text-slate-800 font-mono text-[10px] sm:text-[11px] border-x border-slate-300 leading-none min-w-[38px] text-center">100%</button>
+          <button type="button" onclick="AppExam.zoomIn()" title="Zoom In (Ctrl + + / =)" class="px-1.5 sm:px-2 py-1 hover:bg-slate-200 text-slate-700 leading-none">+</button>
+        </div>
         <button id="rev-star-btn" onclick="AppExam.toggleReviewStar()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border">☆ Star</button>
         <button id="rev-srs-btn" onclick="AppExam.toggleReviewSrs()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border">🔁 SRS</button>
         <button id="rev-tags-btn" onclick="AppExam.openReviewTags()" class="px-2.5 py-1 rounded-lg text-xs font-semibold border">🏷 Tags</button>
@@ -1029,8 +1090,8 @@
 
     <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
       <div class="flex-1 flex flex-col bg-white overflow-hidden">
-        <div class="flex-1 p-4 sm:p-6 overflow-y-auto select-text">
-          <div class="max-w-4xl mx-auto">
+        <div id="rev-scroll-area" class="flex-1 p-4 sm:p-6 overflow-auto select-text">
+          <div id="rev-zoom-wrapper" class="max-w-4xl mx-auto">
             <div class="flex items-center gap-2 mb-2 flex-wrap">
               <span id="rev-q-num-badge" class="bg-slate-800 text-white font-bold px-2.5 py-0.5 rounded-lg text-sm">1</span>
               <span class="text-xs font-bold text-amber-500">REVIEW MODE</span>

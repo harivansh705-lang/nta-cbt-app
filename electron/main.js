@@ -88,6 +88,15 @@ function createWindow() {
 
   mainWindow.loadFile(filePath).catch(fallbackToBundled);
 
+  // Raise Electron native visual zoom cap so Ctrl+/pinch zoom can enlarge content comfortably.
+  // In-portal keyboard zoom (Ctrl + + / = / NumpadAdd / - / 0) is handled cleanly in the renderer
+  // with zero double-zoom conflicts.
+  mainWindow.webContents.on('did-finish-load', () => {
+    try {
+      mainWindow.webContents.setVisualZoomLevelLimits(1, 5);
+    } catch (e) {}
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       shell.openExternal(url);

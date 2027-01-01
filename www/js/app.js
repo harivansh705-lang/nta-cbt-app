@@ -589,17 +589,59 @@ window.AppUI = (() => {
   // ---------------- ATTEMPTS HISTORY ----------------
   async function renderAttemptsHistory() {
     const attempts = (await AppDB.getAll('attempts')).sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+    const drafts = (window.AppDB && typeof AppDB.getActiveDrafts === 'function')
+      ? await AppDB.getActiveDrafts()
+      : [];
     const badge = document.getElementById('history-count-badge');
-    if (badge) badge.innerText = attempts.length;
+    if (badge) badge.innerText = attempts.length + (drafts.length > 0 ? `+${drafts.length}` : '');
     const listEl = document.getElementById('attempt-history-list');
     if (!listEl) return;
 
+    const draftsHtml = drafts.length > 0 ? `
+      <div class="space-y-2 pb-3 mb-3 border-b border-slate-200">
+        <div class="text-[11px] font-extrabold text-amber-800 uppercase tracking-wide flex items-center gap-1.5">
+          <span>⏯ Incomplete Sessions (To Resume)</span>
+          <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px]">${drafts.length}</span>
+        </div>
+        ${drafts.map(d => {
+          const total = Array.isArray(d.questions) ? d.questions.length : (d.questionKeys ? d.questionKeys.length : 0);
+          const answered = d.ans ? Object.keys(d.ans).filter(k => d.ans[k] !== undefined && d.ans[k] !== null).length : 0;
+          const curQ = Math.min(Math.max(1, (Number(d.cur) || 0) + 1), Math.max(1, total));
+          const isPractice = AppExam.normalizeMode(d.mode) === 'practice';
+          const modeBadge = isPractice
+            ? '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Practice</span>'
+            : '<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold">Test</span>';
+          const filterBadge = d.filterLabel && d.filterLabel !== 'All Questions'
+            ? `<span class="px-2 py-0.5 rounded-md bg-white text-amber-900 border border-amber-200 text-[10px] font-semibold">${window.escapeHtml(d.filterLabel)}</span>`
+            : '';
+          return `
+            <div class="p-3.5 border border-amber-300 rounded-2xl bg-amber-50/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-sm text-amber-950 truncate">${window.escapeHtml(d.title || 'Mock Test')}</span>
+                  ${modeBadge}
+                  ${filterBadge}
+                </div>
+                <div class="text-xs text-amber-900 mt-1">
+                  Q<strong>${curQ}/${total}</strong> &bull; <strong>${answered}</strong> answered &bull; Saved ${d.updatedAt ? new Date(d.updatedAt).toLocaleString() : 'recently'}
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 flex-none">
+                <button onclick="AppExam.resumeDraft('${d.id}')" class="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-extrabold shadow-xs">▶ Resume</button>
+                <button onclick="AppExam.discardDraft('${d.id}')" class="px-2.5 py-1.5 bg-white hover:bg-red-50 text-red-700 border border-amber-300 rounded-lg text-xs font-bold">Discard</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
+
     if (attempts.length === 0) {
-      listEl.innerHTML = `<div class="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-300 rounded-2xl bg-white">No completed exams yet. Submit a test or finish a Practice session to view scorecards, negative-marking analysis, and targeted reattempts.</div>`;
+      listEl.innerHTML = draftsHtml + `<div class="text-center py-10 text-xs text-slate-500 border border-dashed border-slate-300 rounded-2xl bg-white">No completed exams yet. Submit a test or finish a Practice session to view scorecards, negative-marking analysis, and targeted reattempts.</div>`;
       return;
     }
 
-    listEl.innerHTML = attempts.map(a => {
+    listEl.innerHTML = draftsHtml + attempts.map(a => {
       const isPractice = AppExam.normalizeMode(a.mode) === 'practice';
       const modeBadge = isPractice
         ? '<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Practice</span>'

@@ -91,22 +91,111 @@ window.AppLibrary = (() => {
       }
     }
 
-    return { qKeys, unattempted, wrong, marked: markedSet, tagSets, total: qs.length };
+    // Repeat frequency [Asked N×] extraction
+    const parseAsked = (window.AppDB && typeof AppDB.parseAskedCount === 'function')
+      ? AppDB.parseAskedCount
+      : (typeof window.parseAskedCount === 'function' ? window.parseAskedCount : () => null);
+    const askedCounts = qs.map(q => parseAsked(q));
+    let askedTaggedCount = 0;
+    let askedUntaggedCount = 0;
+    const askedPresetCounts = { eq1: 0, gt2: 0, gt5: 0, gt10: 0 };
+    for (const n of askedCounts) {
+      if (n === null || n === undefined) {
+        askedUntaggedCount++;
+      } else {
+        askedTaggedCount++;
+        if (n === 1) askedPresetCounts.eq1++;
+        if (n > 2) askedPresetCounts.gt2++;
+        if (n > 5) askedPresetCounts.gt5++;
+        if (n > 10) askedPresetCounts.gt10++;
+      }
+    }
+
+    return {
+      qKeys,
+      unattempted,
+      wrong,
+      marked: markedSet,
+      tagSets,
+      askedCounts,
+      askedTaggedCount,
+      askedUntaggedCount,
+      askedPresetCounts,
+      total: qs.length
+    };
+  }
+
+  function getDraftsForTest(testId, drafts) {
+    return (drafts || [])
+      .filter(d => d && d.status === 'in_progress' && (d.sourceTestId || d.testId) === testId)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  function getDraftProgressSummary(d) {
+    const total = Array.isArray(d.questions) ? d.questions.length : (d.questionKeys ? d.questionKeys.length : 0);
+    const answered = d.ans ? Object.keys(d.ans).filter(k => d.ans[k] !== undefined && d.ans[k] !== null).length : 0;
+    const curQ = Math.min(Math.max(1, (Number(d.cur) || 0) + 1), Math.max(1, total));
+    return { total, answered, curQ };
+  }
+
+  function matchesAskedFilter(askedCount, state) {
+    const preset = state.askedPreset || 'all';
+    if (preset === 'all') return true;
+    const isTagged = askedCount !== null && askedCount !== undefined && Number.isFinite(askedCount);
+    if (!isTagged) return !!state.includeUntaggedAsked;
+    if (preset === '1') return askedCount === 1;
+    if (preset === 'gt2') return askedCount > 2;
+    if (preset === 'gt5') return askedCount > 5;
+    if (preset === 'gt10') return askedCount > 10;
+    if (preset === 'custom') {
+      const rawMin = String(state.askedMin || '').trim();
+      const rawMax = String(state.askedMax || '').trim();
+      const min = rawMin !== '' ? Math.max(0, parseInt(rawMin, 10)) : 1;
+      const max = rawMax !== '' ? Math.max(0, parseInt(rawMax, 10)) : Infinity;
+      if (!Number.isFinite(min) && rawMin !== '') return false;
+      if (Number.isNaN(max)) return false;
+      return askedCount >= min && askedCount <= max;
+    }
+    return true;
   }
 
   function getFilteredTestIndices(state) {
     const { categories, tagIds, qSets } = state;
+    let base;
     if (categories.size === 0 && tagIds.size === 0) {
-      return Array.from({ length: qSets.total }, (_, i) => i);
+      base = Array.from({ length: qSets.total }, (_, i) => i);
+    } else {
+      const result = new Set();
+      if (categories.has('unattempted')) qSets.unattempted.forEach(i => result.add(i));
+      if (categories.has('wrong')) qSets.wrong.forEach(i => result.add(i));
+      if (categories.has('marked')) qSets.marked.forEach(i => result.add(i));
+      tagIds.forEach(tid => {
+        if (qSets.tagSets[tid]) qSets.tagSets[tid].forEach(i => result.add(i));
+      });
+      base = Array.from(result).sort((a, b) => a - b);
     }
-    const result = new Set();
-    if (categories.has('unattempted')) qSets.unattempted.forEach(i => result.add(i));
-    if (categories.has('wrong')) qSets.wrong.forEach(i => result.add(i));
-    if (categories.has('marked')) qSets.marked.forEach(i => result.add(i));
-    tagIds.forEach(tid => {
-      if (qSets.tagSets[tid]) qSets.tagSets[tid].forEach(i => result.add(i));
-    });
-    return Array.from(result).sort((a, b) => a - b);
+    if ((state.askedPreset || 'all') === 'all') return base;
+    return base.filter(i => matchesAskedFilter(qSets.askedCounts[i], state));
+  }
+
+  function describeAskedFilter(state) {
+    const preset = state.askedPreset || 'all';
+    if (preset === 'all') return '';
+    let label = '';
+    if (preset === '1') label = 'Asked 1×';
+    else if (preset === 'gt2') label = 'Asked > 2×';
+    else if (preset === 'gt5') label = 'Asked > 5×';
+    else if (preset === 'gt10') label = 'Asked > 10×';
+    else if (preset === 'custom') {
+      const rawMin = String(state.askedMin || '').trim();
+      const rawMax = String(state.askedMax || '').trim();
+      if (rawMin && rawMax) label = `Asked ${rawMin}×–${rawMax}×`;
+      else if (rawMin) label = `Asked ≥ ${rawMin}×`;
+      else if (rawMax) label = `Asked ≤ ${rawMax}×`;
+      else label = 'Asked (Tagged)';
+    }
+    if (state.includeUntaggedAsked) label += ' + Untagged';
+    return label;
   }
 
   function describeLaunchFilter(state) {
@@ -118,7 +207,9 @@ window.AppLibrary = (() => {
       const t = AppTags.getTagById(tid);
       if (t) parts.push(`Tag: ${t.name}`);
     });
-    return parts.length > 0 ? parts.join(' + ') : 'All Questions';
+    const askedLabel = describeAskedFilter(state);
+    if (askedLabel) parts.push(askedLabel);
+    return parts.length > 0 ? parts.join(' • ') : 'All Questions';
   }
 
   // ---------------- MAIN RENDER ----------------
@@ -130,6 +221,9 @@ window.AppLibrary = (() => {
     const folders = await AppDB.getAll('folders');
     const tests = (await AppDB.getAll('tests')).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     const attempts = await AppDB.getAll('attempts');
+    const drafts = (window.AppDB && typeof AppDB.getActiveDrafts === 'function')
+      ? await AppDB.getActiveDrafts()
+      : [];
     const badge = document.getElementById('bank-count-badge');
     if (badge) badge.innerText = tests.length;
 
@@ -151,7 +245,7 @@ window.AppLibrary = (() => {
     // If viewing inside a specific Chapter
     if (activeChapterId) {
       const ch = folderMap[activeChapterId];
-      renderChapterDetail(root, ch, folders, tests, attempts);
+      renderChapterDetail(root, ch, folders, tests, attempts, drafts);
       if (window.renderMath) window.renderMath(root);
       return;
     }
@@ -181,11 +275,11 @@ window.AppLibrary = (() => {
 
     let bodyHtml = '';
     if (activeSubjectId === 'other') {
-      bodyHtml = renderOtherLegacySection(folders, tests, attempts);
+      bodyHtml = renderOtherLegacySection(folders, tests, attempts, drafts);
     } else if (subjectView === 'tags') {
       bodyHtml = renderSubjectTagsView(activeSubjectId, folders, tests);
     } else {
-      bodyHtml = renderSubjectChaptersView(activeSubjectId, folders, tests, attempts);
+      bodyHtml = renderSubjectChaptersView(activeSubjectId, folders, tests, attempts, drafts);
     }
 
     const viewSwitchHtml = activeSubjectId !== 'other' ? `
@@ -226,7 +320,7 @@ window.AppLibrary = (() => {
     if (window.renderMath) window.renderMath(root);
   }
 
-  function renderSubjectChaptersView(subjectId, folders, tests, attempts) {
+  function renderSubjectChaptersView(subjectId, folders, tests, attempts, drafts = []) {
     const chapters = AppDB.getChaptersForSubject(subjectId, folders);
     const chapterIds = new Set(chapters.map(c => c.id));
     const subjectFolderIds = AppDB.getDescendantFolderIds(subjectId, folders);
@@ -257,6 +351,8 @@ window.AppLibrary = (() => {
 
     const chapterRowsHtml = filteredChapters.length > 0 ? filteredChapters.map((ch) => {
       const chTests = tests.filter(t => t.folderId === ch.id);
+      const chTestIds = new Set(chTests.map(t => t.id));
+      const chDraftCount = (drafts || []).filter(d => d.status === 'in_progress' && (chTestIds.has(d.sourceTestId || d.testId) || d.chapterId === ch.id)).length;
       const taggedCount = AppTags.getChapterTaggedRecords(ch.id).length;
       const clsBadge = String(ch.classLevel) === '12'
         ? 'bg-purple-50 text-purple-700 border-purple-200'
@@ -271,6 +367,7 @@ window.AppLibrary = (() => {
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-bold text-xs sm:text-sm text-slate-900 truncate">${window.escapeHtml(ch.name)}</span>
                 <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${clsBadge}">Class ${ch.classLevel || 11}</span>
+                ${chDraftCount > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">⏯ ${chDraftCount} to resume</span>` : ''}
               </div>
               <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
                 <span><strong class="text-slate-700">${chTests.length}</strong> ${chTests.length === 1 ? 'test' : 'tests'}</span>
@@ -295,7 +392,7 @@ window.AppLibrary = (() => {
           <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px]">${filteredLegacy.length}</span>
         </div>
         <div class="space-y-2.5">
-          ${filteredLegacy.map(t => renderTestCardHtml(t, folders, attempts, true)).join('')}
+          ${filteredLegacy.map(t => renderTestCardHtml(t, folders, attempts, true, drafts)).join('')}
         </div>
       </div>
     ` : '';
@@ -315,7 +412,7 @@ window.AppLibrary = (() => {
     `;
   }
 
-  function renderOtherLegacySection(folders, tests, attempts) {
+  function renderOtherLegacySection(folders, tests, attempts, drafts = []) {
     const legacyTests = tests.filter(t => !AppDB.getRootSubjectId(t.folderId, folders));
     const q = searchQuery.toLowerCase().trim();
     const filtered = legacyTests.filter(t => !q || `${t.title} ${t.subject}`.toLowerCase().includes(q));
@@ -327,13 +424,13 @@ window.AppLibrary = (() => {
       </div>
       <div class="space-y-2.5">
         ${filtered.length > 0
-          ? filtered.map(t => renderTestCardHtml(t, folders, attempts, true)).join('')
+          ? filtered.map(t => renderTestCardHtml(t, folders, attempts, true, drafts)).join('')
           : `<div class="text-center py-10 text-xs text-slate-500 bg-white border border-dashed border-slate-300 rounded-2xl">No Full Mocks or unmapped tests yet. You can import one here or move any test into a chapter.</div>`}
       </div>
     `;
   }
 
-  function renderChapterDetail(root, ch, folders, tests, attempts) {
+  function renderChapterDetail(root, ch, folders, tests, attempts, drafts = []) {
     const subj = getSubjectMeta(ch.parentId);
     const chTests = tests.filter(t => t.folderId === ch.id);
     const taggedRecords = AppTags.getChapterTaggedRecords(ch.id);
@@ -343,7 +440,7 @@ window.AppLibrary = (() => {
       : 'bg-sky-100 text-sky-800 border-sky-200';
 
     const testsBody = chTests.length > 0
-      ? `<div class="space-y-3">${chTests.map(t => renderTestCardHtml(t, folders, attempts, false)).join('')}</div>`
+      ? `<div class="space-y-3">${chTests.map(t => renderTestCardHtml(t, folders, attempts, false, drafts)).join('')}</div>`
       : `<div class="text-center py-10 bg-white border border-dashed border-slate-300 rounded-2xl space-y-2">
           <div class="text-sm font-bold text-slate-700">No test sheets in this chapter yet</div>
           <div class="text-xs text-slate-500">Add a Distinct PYQ Sheet, Gap Sheet, or Variation Sheet directly into this chapter.</div>
@@ -380,8 +477,10 @@ window.AppLibrary = (() => {
     `;
   }
 
-  function renderTestCardHtml(t, folders, attempts, showLocation = false) {
+  function renderTestCardHtml(t, folders, attempts, showLocation = false, drafts = []) {
     const testAttempts = getAttemptsForTest(t.id, attempts);
+    const testDrafts = getDraftsForTest(t.id, drafts);
+    const latestDraft = testDrafts[0] || null;
     const isExpanded = expandedTestIds.has(t.id);
     const qCount = t.questionCount || (t.questions && t.questions.length) || 0;
     const pathStr = AppDB.getFolderPath(t.folderId, folders);
@@ -397,13 +496,67 @@ window.AppLibrary = (() => {
       ? testAttempts.reduce((best, a) => (!best || a.score > best.score ? a : best), null)
       : null;
 
+    const draftStripHtml = latestDraft ? (() => {
+      const ds = getDraftProgressSummary(latestDraft);
+      const isPractice = AppExam.normalizeMode(latestDraft.mode) === 'practice';
+      const modePill = isPractice
+        ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Practice</span>'
+        : '<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">Test</span>';
+      const filtStr = latestDraft.filterLabel && latestDraft.filterLabel !== 'All Questions'
+        ? ` • ${window.escapeHtml(latestDraft.filterLabel)}`
+        : '';
+      const timeStr = latestDraft.updatedAt ? new Date(latestDraft.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div class="border-t border-amber-200 bg-amber-50/90 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap font-bold text-amber-950">
+              <span>⏯ Incomplete</span>
+              ${modePill}
+              <span>Q${ds.curQ}/${ds.total}</span>
+              <span class="text-amber-800 font-semibold">• ${ds.answered} answered${filtStr}</span>
+            </div>
+            ${timeStr ? `<div class="text-[10px] text-amber-800/90 mt-0.5">Saved ${new Date(latestDraft.updatedAt).toLocaleDateString()} at ${timeStr}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-1.5 flex-none">
+            <button onclick="AppExam.resumeDraft('${latestDraft.id}')" class="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-extrabold shadow-xs">▶ Resume</button>
+            <button onclick="AppExam.discardDraft('${latestDraft.id}')" class="px-2.5 py-1.5 bg-white hover:bg-red-50 text-red-700 border border-amber-300 rounded-xl text-[11px] font-bold">Discard</button>
+          </div>
+        </div>
+      `;
+    })() : '';
+
+    const draftRowsInAttempts = testDrafts.map(d => {
+      const ds = getDraftProgressSummary(d);
+      const isPractice = AppExam.normalizeMode(d.mode) === 'practice';
+      const modeBadge = isPractice
+        ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Practice</span>'
+        : '<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold">Test</span>';
+      return `
+        <div class="bg-amber-50 border border-amber-300 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-bold text-xs text-amber-950">⏯ In Progress — Q${ds.curQ}/${ds.total}</span>
+              ${modeBadge}
+              ${d.filterLabel && d.filterLabel !== 'All Questions' ? `<span class="px-1.5 py-0.5 rounded-md bg-white text-amber-900 border border-amber-200 text-[10px] font-semibold">${window.escapeHtml(d.filterLabel)}</span>` : ''}
+            </div>
+            <div class="text-[11px] text-amber-800 mt-0.5">${ds.answered} answered &bull; Saved ${d.updatedAt ? new Date(d.updatedAt).toLocaleString() : 'recently'}</div>
+          </div>
+          <div class="flex items-center gap-1.5 flex-none">
+            <button onclick="AppExam.resumeDraft('${d.id}')" class="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold">▶ Resume</button>
+            <button onclick="AppExam.discardDraft('${d.id}')" class="px-2 py-1 bg-white hover:bg-red-50 text-red-700 border border-amber-300 rounded-lg text-[11px] font-bold">Discard</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
     const attemptsHtml = isExpanded ? `
       <div class="border-t border-slate-100 bg-slate-50/70 p-3 space-y-2">
         <div class="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase px-1">
-          <span>Attempts History (${testAttempts.length})</span>
+          <span>Attempts History (${testAttempts.length}${testDrafts.length ? ` + ${testDrafts.length} saved` : ''})</span>
           <button onclick="AppLibrary.openLaunchModal('${t.id}')" class="text-indigo-600 hover:underline normal-case">+ New Attempt</button>
         </div>
-        ${testAttempts.length === 0 ? `
+        ${draftRowsInAttempts}
+        ${testAttempts.length === 0 && testDrafts.length === 0 ? `
           <div class="text-center py-4 text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">No attempts yet. Launch Practice or Test Mode above!</div>
         ` : testAttempts.map((a, idx) => {
           const isPractice = AppExam.normalizeMode(a.mode) === 'practice';
@@ -437,7 +590,7 @@ window.AppLibrary = (() => {
     ` : '';
 
     return `
-      <div class="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden hover:border-indigo-300 transition">
+      <div class="bg-white border ${latestDraft ? 'border-amber-300' : 'border-slate-200'} rounded-2xl shadow-xs overflow-hidden hover:border-indigo-300 transition">
         <div class="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="min-w-0 flex-1">
             <button onclick="AppLibrary.openLaunchModal('${t.id}')" class="text-left block w-full group">
@@ -455,7 +608,7 @@ window.AppLibrary = (() => {
             </button>
             <div class="mt-2 flex items-center gap-2 flex-wrap">
               <button onclick="AppLibrary.toggleTestAttempts('${t.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${isExpanded ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}">
-                ${isExpanded ? '▾' : '▸'} Attempts (${testAttempts.length})
+                ${isExpanded ? '▾' : '▸'} Attempts (${testAttempts.length}${testDrafts.length ? ` + ${testDrafts.length}` : ''})
               </button>
               <select onchange="AppUI.moveTestToFolder('${t.id}', this.value)" title="Move to chapter" class="text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-slate-600 max-w-[190px]">
                 ${moveOpts}
@@ -463,11 +616,12 @@ window.AppLibrary = (() => {
             </div>
           </div>
           <div class="flex items-center gap-1.5 flex-none">
-            <button onclick="AppLibrary.openLaunchModal('${t.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-xs">Launch &rarr;</button>
+            <button onclick="AppLibrary.openLaunchModal('${t.id}')" class="px-4 py-2 ${latestDraft ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white rounded-xl text-xs font-extrabold shadow-xs">${latestDraft ? 'Start New' : 'Launch &rarr;'}</button>
             <button onclick="AppSync.uploadSingleTestToDrive('${t.id}')" title="Upload to Google Drive" class="px-2.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold">☁</button>
             <button onclick="AppUI.trashItem('tests', '${t.id}')" title="Move to Trash" class="px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl text-xs font-bold">🗑</button>
           </div>
         </div>
+        ${draftStripHtml}
         ${attemptsHtml}
       </div>
     `;
@@ -649,6 +803,10 @@ window.AppLibrary = (() => {
     await AppTags.refreshCache();
     const folders = await AppDB.getAll('folders');
     const attempts = await AppDB.getAll('attempts');
+    const drafts = (window.AppDB && typeof AppDB.getActiveDrafts === 'function')
+      ? await AppDB.getActiveDrafts()
+      : [];
+    const latestDraft = getDraftsForTest(test.id, drafts)[0] || null;
     const folderMap = Object.fromEntries(folders.map(f => [f.id, f]));
     const ch = folderMap[test.folderId] || null;
     const subjectId = AppDB.getRootSubjectId(test.folderId, folders) || AppDB.resolveSubjectIdFromName(test.subject);
@@ -663,6 +821,11 @@ window.AppLibrary = (() => {
       mode: 'test',
       categories: new Set(),
       tagIds: new Set(),
+      askedPreset: 'all',
+      askedMin: '',
+      askedMax: '',
+      includeUntaggedAsked: false,
+      latestDraft,
       qSets
     };
 
@@ -674,6 +837,12 @@ window.AppLibrary = (() => {
     document.getElementById('launch-attempt-name').value = '';
     document.getElementById('launch-duration-input').value = test.duration || Math.max(15, Math.ceil(test.questions.length * 1.5));
     document.getElementById('launch-shuffle-chk').checked = false;
+    const minEl = document.getElementById('launch-asked-min');
+    const maxEl = document.getElementById('launch-asked-max');
+    const untEl = document.getElementById('launch-asked-include-untagged');
+    if (minEl) minEl.value = '';
+    if (maxEl) maxEl.value = '';
+    if (untEl) untEl.checked = false;
 
     renderLaunchModalUI();
     document.getElementById('launch-test-modal').classList.remove('hidden');
@@ -710,9 +879,88 @@ window.AppLibrary = (() => {
     renderLaunchModalUI();
   }
 
+  function setLaunchAskedPreset(preset) {
+    if (!launchState) return;
+    launchState.askedPreset = preset || 'all';
+    const minEl = document.getElementById('launch-asked-min');
+    const maxEl = document.getElementById('launch-asked-max');
+    if (preset === 'all') {
+      launchState.askedMin = '';
+      launchState.askedMax = '';
+      if (minEl) minEl.value = '';
+      if (maxEl) maxEl.value = '';
+    } else if (preset === '1') {
+      launchState.askedMin = '1';
+      launchState.askedMax = '1';
+      if (minEl) minEl.value = '1';
+      if (maxEl) maxEl.value = '1';
+    } else if (preset === 'gt2') {
+      launchState.askedMin = '3';
+      launchState.askedMax = '';
+      if (minEl) minEl.value = '3';
+      if (maxEl) maxEl.value = '';
+    } else if (preset === 'gt5') {
+      launchState.askedMin = '6';
+      launchState.askedMax = '';
+      if (minEl) minEl.value = '6';
+      if (maxEl) maxEl.value = '';
+    } else if (preset === 'gt10') {
+      launchState.askedMin = '11';
+      launchState.askedMax = '';
+      if (minEl) minEl.value = '11';
+      if (maxEl) maxEl.value = '';
+    }
+    renderLaunchModalUI();
+  }
+
+  function setLaunchAskedRange() {
+    if (!launchState) return;
+    const minVal = (document.getElementById('launch-asked-min')?.value || '').trim();
+    const maxVal = (document.getElementById('launch-asked-max')?.value || '').trim();
+    launchState.askedMin = minVal;
+    launchState.askedMax = maxVal;
+    launchState.askedPreset = (minVal !== '' || maxVal !== '') ? 'custom' : 'all';
+    renderLaunchModalUI();
+  }
+
+  function toggleLaunchIncludeUntagged() {
+    if (!launchState) return;
+    launchState.includeUntaggedAsked = !!document.getElementById('launch-asked-include-untagged')?.checked;
+    renderLaunchModalUI();
+  }
+
+  async function resumeLaunchDraft() {
+    if (!launchState || !launchState.latestDraft) return;
+    const draftId = launchState.latestDraft.id;
+    closeLaunchModal();
+    await AppExam.resumeDraft(draftId);
+  }
+
+  async function discardLaunchDraft() {
+    if (!launchState || !launchState.latestDraft) return;
+    const draftId = launchState.latestDraft.id;
+    launchState.latestDraft = null;
+    await AppExam.discardDraft(draftId);
+    renderLaunchModalUI();
+  }
+
   function renderLaunchModalUI() {
     if (!launchState) return;
     const isPractice = launchState.mode === 'practice';
+
+    // Resume Draft Banner inside Launch Modal
+    const draftBanner = document.getElementById('launch-draft-banner');
+    const draftMeta = document.getElementById('launch-draft-meta');
+    if (draftBanner) {
+      if (launchState.latestDraft) {
+        const ds = getDraftProgressSummary(launchState.latestDraft);
+        const modeTxt = AppExam.normalizeMode(launchState.latestDraft.mode) === 'practice' ? 'Practice' : 'Test';
+        draftMeta.innerText = `${modeTxt} • Q${ds.curQ}/${ds.total} • ${ds.answered} answered${launchState.latestDraft.filterLabel && launchState.latestDraft.filterLabel !== 'All Questions' ? ` • ${launchState.latestDraft.filterLabel}` : ''}`;
+        draftBanner.classList.remove('hidden');
+      } else {
+        draftBanner.classList.add('hidden');
+      }
+    }
 
     const pBtn = document.getElementById('launch-mode-practice');
     const tBtn = document.getElementById('launch-mode-test');
@@ -754,6 +1002,35 @@ window.AppLibrary = (() => {
       }).join('');
     }
 
+    // Repeat Frequency [Asked N×] UI
+    const askedSummary = document.getElementById('launch-asked-summary');
+    if (askedSummary) {
+      askedSummary.innerText = `${qSets.askedTaggedCount} tagged • ${qSets.askedUntaggedCount} untagged`;
+      askedSummary.className = qSets.askedTaggedCount > 0
+        ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200'
+        : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+    }
+    const askedPresetsEl = document.getElementById('launch-asked-presets');
+    if (askedPresetsEl) {
+      const pc = qSets.askedPresetCounts;
+      const pCls = (id) => (launchState.askedPreset || 'all') === id
+        ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold border-2 bg-indigo-600 text-white border-indigo-600 transition'
+        : 'px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-white text-slate-700 border-slate-200 hover:bg-indigo-50 transition';
+      askedPresetsEl.innerHTML = `
+        <button type="button" onclick="AppLibrary.setLaunchAskedPreset('all')" class="${pCls('all')}">All (${qSets.total})</button>
+        <button type="button" onclick="AppLibrary.setLaunchAskedPreset('1')" class="${pCls('1')}">Asked 1× (${pc.eq1})</button>
+        <button type="button" onclick="AppLibrary.setLaunchAskedPreset('gt2')" class="${pCls('gt2')}">&gt; 2× (${pc.gt2})</button>
+        <button type="button" onclick="AppLibrary.setLaunchAskedPreset('gt5')" class="${pCls('gt5')}">&gt; 5× (${pc.gt5})</button>
+        <button type="button" onclick="AppLibrary.setLaunchAskedPreset('gt10')" class="${pCls('gt10')}">&gt; 10× (${pc.gt10})</button>
+      `;
+    }
+    const untWrap = document.getElementById('launch-asked-untagged-wrap');
+    const untLabel = document.getElementById('launch-asked-untagged-label');
+    if (untWrap && untLabel) {
+      untLabel.innerText = `Include untagged questions (${qSets.askedUntaggedCount} without [Asked N×])`;
+      untWrap.classList.toggle('opacity-50', (launchState.askedPreset || 'all') === 'all');
+    }
+
     const indices = getFilteredTestIndices(launchState);
     const label = describeLaunchFilter(launchState);
     document.getElementById('launch-filter-summary').innerText = label;
@@ -788,7 +1065,8 @@ window.AppLibrary = (() => {
           sourceTitle: test.title,
           subjectId,
           chapterId: chapter ? chapter.id : test.folderId,
-          classLevel: chapter ? chapter.classLevel : null
+          classLevel: chapter ? chapter.classLevel : null,
+          askedCount: qSets.askedCounts[i]
         }
       };
     });
@@ -1175,6 +1453,11 @@ window.AppLibrary = (() => {
     setLaunchMode,
     toggleLaunchCategory,
     toggleLaunchTag,
+    setLaunchAskedPreset,
+    setLaunchAskedRange,
+    toggleLaunchIncludeUntagged,
+    resumeLaunchDraft,
+    discardLaunchDraft,
     confirmLaunchTest,
     launchChapterTagged,
     launchSubjectTagged,

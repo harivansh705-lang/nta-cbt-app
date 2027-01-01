@@ -3,7 +3,7 @@
 // =====================================================================
 window.AppDB = (() => {
   const DB_NAME = 'NTA_CBT_AIR1_DB';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
   const SETTINGS_KEY = 'NTA_CBT_AIR1_SETTINGS';
   const SEED_CHAPTERS_FLAG = 'NTA_CBT_AIR1_CHAPTERS_SEEDED_V1';
   const SEED_TAGS_FLAG = 'NTA_CBT_AIR1_TAGS_SEEDED_V1';
@@ -156,7 +156,7 @@ window.AppDB = (() => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = (e) => {
         const db = e.target.result;
-        ['folders', 'tests', 'attempts', 'srs', 'tags', 'qtags'].forEach(store => {
+        ['folders', 'tests', 'attempts', 'srs', 'tags', 'qtags', 'drafts'].forEach(store => {
           if (!db.objectStoreNames.contains(store)) {
             db.createObjectStore(store, { keyPath: 'id' });
           }
@@ -426,22 +426,121 @@ window.AppDB = (() => {
     });
   }
 
+  // ---------------- INCOMPLETE SESSION DRAFTS (SYNCED) ----------------
+  async function saveDraft(draft) {
+    if (!draft || !draft.id) return null;
+    const record = {
+      ...draft,
+      status: draft.status || 'in_progress',
+      updatedAt: new Date().toISOString()
+    };
+    return put('drafts', record);
+  }
+
+  async function getDraft(id) {
+    if (!id) return null;
+    return get('drafts', id);
+  }
+
+  async function getActiveDrafts() {
+    const all = await getAll('drafts');
+    return all
+      .filter(d => d && d.status === 'in_progress' && Array.isArray(d.questions) && d.questions.length > 0)
+      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  }
+
+  async function markDraftStatus(id, status) {
+    if (!id) return null;
+    const existing = await get('drafts', id);
+    if (!existing) return null;
+    existing.status = status;
+    existing.updatedAt = new Date().toISOString();
+    return put('drafts', existing);
+  }
+
+  async function completeDraft(id) {
+    return markDraftStatus(id, 'completed');
+  }
+
+  async function discardDraft(id) {
+    return markDraftStatus(id, 'discarded');
+  }
+
+  // ---------------- [Asked N×] REPEAT FREQUENCY PARSER ----------------
+  const ASKED_PATTERNS = [
+    /\[\s*asked\s*:?\s*(?:[×xX*]\s*(\d+)|(\d+)\s*(?:[×xX*]|times?))\s*\]/i,
+    /\(\s*asked\s*:?\s*(?:[×xX*]\s*(\d+)|(\d+)\s*(?:[×xX*]|times?))\s*\)/i,
+    /\basked\s*:?\s*(?:[×xX*]\s*(\d+)|(\d+)\s*(?:[×xX*]|times?))\b/i
+  ];
+
+  function parseAskedCountFromString(str) {
+    const s = String(str || '');
+    if (!s) return null;
+    for (const re of ASKED_PATTERNS) {
+      const m = s.match(re);
+      if (m) {
+        const val = parseInt(m[1] || m[2], 10);
+        if (Number.isFinite(val) && val > 0) return val;
+      }
+    }
+    return null;
+  }
+
+  function parseAskedCount(q) {
+    if (!q || typeof q !== 'object') return null;
+    const metaCandidates = [
+      q.askedCount,
+      q.repeatCount,
+      q.asked,
+      q.frequency,
+      q.meta && q.meta.askedCount,
+      q._meta && q._meta.askedCount
+    ];
+    for (const c of metaCandidates) {
+      if (typeof c === 'number' && Number.isFinite(c) && c > 0) return Math.floor(c);
+      if (typeof c === 'string') {
+        const parsed = parseAskedCountFromString(c);
+        if (parsed !== null) return parsed;
+        if (/^\s*\d+\s*$/.test(c)) {
+          const n = parseInt(c.trim(), 10);
+          if (Number.isFinite(n) && n > 0) return n;
+        }
+      }
+    }
+    const textSources = [
+      q.text || '',
+      q.q || '',
+      q.source || '',
+      q.pyq || '',
+      q.label || '',
+      q.badge || ''
+    ];
+    for (const src of textSources) {
+      const n = parseAskedCountFromString(src);
+      if (n !== null) return n;
+    }
+    return null;
+  }
+
+  window.parseAskedCount = parseAskedCount;
+
   async function exportFullState() {
     return {
-      schemaVersion: 5,
+      schemaVersion: 6,
       exportedAt: new Date().toISOString(),
       folders: await getAll('folders'),
       tests: await getAll('tests'),
       attempts: await getAll('attempts'),
       srs: await getAll('srs'),
       tags: await getAll('tags'),
-      qtags: await getAll('qtags')
+      qtags: await getAll('qtags'),
+      drafts: await getAll('drafts')
     };
   }
 
   async function mergeFullState(incoming) {
     if (!incoming || typeof incoming !== 'object') return exportFullState();
-    const stores = ['folders', 'tests', 'attempts', 'srs', 'tags', 'qtags'];
+    const stores = ['folders', 'tests', 'attempts', 'srs', 'tags', 'qtags', 'drafts'];
     for (const storeName of stores) {
       const incomingList = Array.isArray(incoming[storeName]) ? incoming[storeName] : [];
       for (const item of incomingList) {
@@ -486,6 +585,12 @@ window.AppDB = (() => {
     getAllQuestionTags,
     setQuestionTags,
     toggleQuestionTag,
+    saveDraft,
+    getDraft,
+    getActiveDrafts,
+    completeDraft,
+    discardDraft,
+    parseAskedCount,
     exportFullState,
     mergeFullState
   };
