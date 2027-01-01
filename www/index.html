@@ -470,11 +470,11 @@
 
             <!-- Resume Banner -->
             <div id="resume-banner" class="hidden p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div class="font-extrabold text-sm">Unfinished Exam Found!</div>
-                <div class="text-amber-800">Pick up right where you left off with your saved timer and answers.</div>
+              <div class="min-w-0">
+                <div id="resume-banner-title" class="font-extrabold text-sm truncate">Unfinished Exam Found!</div>
+                <div id="resume-banner-desc" class="text-amber-800 mt-0.5">Pick up right where you left off with your saved timer and answers.</div>
               </div>
-              <div class="flex gap-2">
+              <div class="flex gap-2 flex-none">
                 <button onclick="AppExam.discardSavedState()" class="px-3 py-2 bg-white border border-amber-300 text-red-700 rounded-xl font-bold">Discard</button>
                 <button onclick="AppExam.resumeSavedTest()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-sm">Resume Test</button>
               </div>

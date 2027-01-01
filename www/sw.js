@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nta-cbt-air1-v8';
+const CACHE_NAME = 'nta-cbt-air1-v9';
 const ASSETS = [
   './',
   './index.html',

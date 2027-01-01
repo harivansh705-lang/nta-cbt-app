@@ -427,12 +427,12 @@ window.AppDB = (() => {
   }
 
   // ---------------- INCOMPLETE SESSION DRAFTS (SYNCED) ----------------
-  async function saveDraft(draft) {
+  async function saveDraft(draft, { keepTimestamp = false } = {}) {
     if (!draft || !draft.id) return null;
     const record = {
       ...draft,
       status: draft.status || 'in_progress',
-      updatedAt: new Date().toISOString()
+      updatedAt: (keepTimestamp && draft.updatedAt) ? draft.updatedAt : new Date().toISOString()
     };
     return put('drafts', record);
   }
@@ -541,7 +541,10 @@ window.AppDB = (() => {
   async function mergeFullState(incoming) {
     if (!incoming || typeof incoming !== 'object') return exportFullState();
     const stores = ['folders', 'tests', 'attempts', 'srs', 'tags', 'qtags', 'drafts'];
+
+    // Merge non-draft stores first so completed attempt draftIds are available when merging drafts.
     for (const storeName of stores) {
+      if (storeName === 'drafts') continue;
       const incomingList = Array.isArray(incoming[storeName]) ? incoming[storeName] : [];
       for (const item of incomingList) {
         if (!item || !item.id || item.deletedAt) continue;
@@ -555,6 +558,63 @@ window.AppDB = (() => {
         }
       }
     }
+
+    // Collect every draftId that is already completed on either device (prevents resurrection even with clock skew).
+    const completedDraftIds = new Set();
+    const allAttempts = await getAllRaw('attempts');
+    for (const att of allAttempts) {
+      if (att && !att.deletedAt && att.draftId) completedDraftIds.add(att.draftId);
+    }
+    const localDrafts = await getAllRaw('drafts');
+    for (const d of localDrafts) {
+      if (d && !d.deletedAt && d.status === 'completed') completedDraftIds.add(d.id);
+    }
+    const incomingDrafts = Array.isArray(incoming.drafts) ? incoming.drafts : [];
+    for (const d of incomingDrafts) {
+      if (d && !d.deletedAt && d.status === 'completed') completedDraftIds.add(d.id);
+    }
+
+    for (const item of incomingDrafts) {
+      if (!item || !item.id || item.deletedAt) continue;
+      const local = await get('drafts', item.id);
+      const isCompleted = completedDraftIds.has(item.id) || item.status === 'completed' || (local && local.status === 'completed');
+
+      if (isCompleted) {
+        if (!local) {
+          await put('drafts', { ...item, status: 'completed' });
+        } else if (local.deletedAt) {
+          await put('drafts', { ...item, status: 'completed', deletedAt: undefined });
+        } else if (local.status !== 'completed') {
+          const newerTs = String(item.updatedAt || '') >= String(local.updatedAt || '')
+            ? (item.updatedAt || new Date().toISOString())
+            : (local.updatedAt || new Date().toISOString());
+          await put('drafts', { ...local, ...item, status: 'completed', updatedAt: newerTs });
+        } else if (item.status === 'completed' && String(item.updatedAt || '') > String(local.updatedAt || '')) {
+          await put('drafts', item);
+        }
+        continue;
+      }
+
+      if (!local) {
+        await put('drafts', item);
+      } else if (local.deletedAt) {
+        await put('drafts', { ...item, deletedAt: undefined });
+      } else if (String(item.updatedAt || '') > String(local.updatedAt || '')) {
+        const mergedDraft = {
+          ...item,
+          questions: (Array.isArray(item.questions) && item.questions.length > 0) ? item.questions : local.questions
+        };
+        await put('drafts', mergedDraft);
+      }
+    }
+
+    // Sweep any local draft whose attempt was completed on the other device (even if draft row wasn't in payload).
+    for (const d of localDrafts) {
+      if (d && !d.deletedAt && d.status !== 'completed' && completedDraftIds.has(d.id)) {
+        await put('drafts', { ...d, status: 'completed', updatedAt: new Date().toISOString() });
+      }
+    }
+
     return exportFullState();
   }
 

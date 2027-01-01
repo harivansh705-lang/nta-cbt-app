@@ -73,8 +73,48 @@ function mergeLists(cloudArr, localArr) {
   return Object.keys(map).map(k => map[k]);
 }
 
+function mergeDrafts(cloudArr, localArr, mergedAttempts) {
+  const completedIds = Object.create(null);
+  (Array.isArray(mergedAttempts) ? mergedAttempts : []).forEach(a => {
+    if (a && !a.deletedAt && a.draftId) completedIds[a.draftId] = 1;
+  });
+  (Array.isArray(cloudArr) ? cloudArr : []).forEach(d => {
+    if (d && !d.deletedAt && d.status === 'completed') completedIds[d.id] = 1;
+  });
+  (Array.isArray(localArr) ? localArr : []).forEach(d => {
+    if (d && !d.deletedAt && d.status === 'completed') completedIds[d.id] = 1;
+  });
+
+  const map = Object.create(null);
+  const addItem = (item) => {
+    if (!item || !item.id) return;
+    const prev = map[item.id];
+    const isDone = !!completedIds[item.id] || item.status === 'completed' || (prev && prev.status === 'completed');
+    if (isDone) {
+      if (!prev || prev.status !== 'completed' || (item.status === 'completed' && String(item.updatedAt || '') >= String(prev.updatedAt || ''))) {
+        const newerTs = prev && String(prev.updatedAt || '') > String(item.updatedAt || '')
+          ? prev.updatedAt
+          : (item.updatedAt || new Date().toISOString());
+        map[item.id] = Object.assign({}, prev || {}, item, { status: 'completed', updatedAt: newerTs });
+      }
+      return;
+    }
+    if (!prev || String(item.updatedAt || '') >= String(prev.updatedAt || '')) {
+      if (prev && !prev.deletedAt && item.deletedAt) return;
+      map[item.id] = Object.assign({}, item, {
+        questions: (Array.isArray(item.questions) && item.questions.length > 0) ? item.questions : (prev && prev.questions) || item.questions
+      });
+    }
+  };
+
+  (Array.isArray(cloudArr) ? cloudArr : []).forEach(addItem);
+  (Array.isArray(localArr) ? localArr : []).forEach(addItem);
+  return Object.keys(map).map(k => map[k]);
+}
+
 // Future-proof dynamic merge: merges ALL array/list keys across cloud & incoming with mergeLists
-// and preserves any other non-metadata keys generically so new app data types never require redeploying Code.gs
+// (and prevents completed drafts from ever resurrecting as in_progress)
+// while preserving any other non-metadata keys generically so new app data types never require redeploying Code.gs
 function mergeSyncState(cloudState, incoming) {
   const cs = isPlainObject(cloudState) ? cloudState : {};
   const inc = isPlainObject(incoming) ? incoming : {};
@@ -86,6 +126,7 @@ function mergeSyncState(cloudState, incoming) {
   Object.keys(inc).forEach(k => { if (!skip[k]) keys[k] = 1; });
 
   Object.keys(keys).forEach(k => {
+    if (k === 'drafts') return;
     const cVal = cs[k];
     const iVal = inc[k];
     if (Array.isArray(cVal) || Array.isArray(iVal)) {
@@ -106,6 +147,10 @@ function mergeSyncState(cloudState, incoming) {
       out[k] = iVal !== undefined ? iVal : cVal;
     }
   });
+
+  if (keys.drafts) {
+    out.drafts = mergeDrafts(cs.drafts, inc.drafts, out.attempts);
+  }
 
   return out;
 }

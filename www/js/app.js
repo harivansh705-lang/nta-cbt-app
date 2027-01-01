@@ -235,7 +235,12 @@ window.AppUI = (() => {
       }
     });
 
-    if (tab === 'setup') renderHomeOverview();
+    if (tab === 'setup') {
+      renderHomeOverview();
+      if (window.AppExam && typeof window.AppExam.isExamActive === 'function' && !window.AppExam.isExamActive()) {
+        window.AppExam.checkExistingSession();
+      }
+    }
     if (tab === 'bank') renderFoldersAndTests();
     if (tab === 'history') renderAttemptsHistory();
     if (tab === 'srs') AppSRS.refreshSrsDashboard();
@@ -244,6 +249,9 @@ window.AppUI = (() => {
   }
 
   async function refreshAllDashboardViews() {
+    if (window.AppExam && typeof window.AppExam.isExamActive === 'function' && !window.AppExam.isExamActive()) {
+      await window.AppExam.checkExistingSession();
+    }
     await populateFolderSelects();
     await renderHomeOverview();
     await renderFoldersAndTests();

@@ -26,6 +26,7 @@ window.AppExam = (() => {
   let LAST_ATTEMPT = null;
   let timerInterval = null;
   let lastIdbDraftSaveAt = 0;
+  let bannerDraftId = null;
   let portalZoom = loadSavedZoom();
 
   function loadSavedZoom() {
@@ -159,13 +160,181 @@ window.AppExam = (() => {
     if (elPal) elPal.innerText = n + ' MCQs';
   }
 
-  function checkExistingSession() {
+  function buildDraftFromLocalSession(parsed) {
+    if (!parsed || parsed.isFinished || !Array.isArray(parsed.questions) || parsed.questions.length === 0) return null;
+    const meta = parsed.meta || {};
+    const sourceTestId = meta.sourceTestId || meta.id || parsed.sourceTestId || 'custom';
+    const qs = normalizeQuestions(parsed.questions, meta);
+    const totalElapsed = Object.values(parsed.timeSpent || {}).reduce((a, b) => a + (b || 0), 0);
+    const fallbackId = `draft_legacy_${sourceTestId}_${qs.length}`;
+    const draftId = parsed.draftId || fallbackId;
+    const updatedAt = parsed.updatedAt || parsed.savedAt || new Date().toISOString();
+    return {
+      id: draftId,
+      sourceTestId,
+      testId: sourceTestId,
+      folderId: meta.folderId || 'fld_physics',
+      subjectId: meta.subjectId || null,
+      chapterId: meta.chapterId || null,
+      classLevel: meta.classLevel ?? null,
+      title: meta.title || 'Mock Test',
+      subject: meta.subject || 'Physics',
+      attemptName: meta.attemptName || '',
+      filterLabel: meta.filterLabel || 'All Questions',
+      mode: normalizeMode(meta.mode),
+      status: 'in_progress',
+      isPaused: !!parsed.isPaused,
+      cur: Math.min(Math.max(0, Number(parsed.cur) || 0), qs.length - 1),
+      ans: { ...(parsed.ans || {}) },
+      stat: { ...(parsed.stat || {}) },
+      timeSpent: { ...(parsed.timeSpent || {}) },
+      elapsedSec: totalElapsed,
+      remTime: Number.isFinite(parsed.remTime) ? parsed.remTime : (meta.duration || 90) * 60,
+      stars: { ...(parsed.stars || {}) },
+      notes: { ...(parsed.notes || {}) },
+      srsFlags: { ...(parsed.srsFlags || {}) },
+      tutorChecked: { ...(parsed.tutorChecked || {}) },
+      questionKeys: qs.map((q, i) => (q._meta && q._meta.qKey) || AppDB.makeQuestionKey(sourceTestId, i, q.text)),
+      questions: qs,
+      candidate: parsed.candidate || AppDB.getSettings().candidateName || 'CANDIDATE 101',
+      meta: { ...meta },
+      updatedAt
+    };
+  }
+
+  async function migrateLegacySessionToDraft() {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
-      if (!raw) return;
+      if (!raw || !window.AppDB || typeof AppDB.saveDraft !== 'function') return null;
       const parsed = JSON.parse(raw);
-      if (parsed && !parsed.isFinished && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-        document.getElementById('resume-banner').classList.remove('hidden');
+      const draft = buildDraftFromLocalSession(parsed);
+      if (!draft) return null;
+
+      const existing = await AppDB.getDraft(draft.id);
+      if (existing) {
+        if (existing.status === 'completed' || existing.status === 'discarded') {
+          if (!isExamActive()) localStorage.removeItem(SESSION_KEY);
+          return null;
+        }
+        if (String(existing.updatedAt || '') >= String(draft.updatedAt || '')) {
+          return existing;
+        }
+      }
+      const saved = await AppDB.saveDraft(draft, { keepTimestamp: true });
+      // Ensure localStorage carries the assigned draftId so future checks stay linked.
+      if (parsed.draftId !== draft.id || !parsed.updatedAt) {
+        try {
+          localStorage.setItem(SESSION_KEY, JSON.stringify({ ...parsed, draftId: draft.id, updatedAt: saved.updatedAt }));
+        } catch (e) {}
+      }
+      return saved;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function flushDraftForSync() {
+    try {
+      if (isExamActive() && QUESTIONS_DATA.length > 0 && window.AppDB && typeof AppDB.saveDraft === 'function') {
+        if (!state.draftId) {
+          state.draftId = `draft_${ACTIVE_META.sourceTestId || ACTIVE_META.id || 'custom'}_${Date.now()}`;
+        }
+        const rec = buildDraftRecord();
+        await AppDB.saveDraft(rec);
+        try {
+          localStorage.setItem(SESSION_KEY, JSON.stringify({ ...state, updatedAt: rec.updatedAt, questions: QUESTIONS_DATA }));
+        } catch (e) {}
+        lastIdbDraftSaveAt = Date.now();
+        return rec;
+      }
+      return await migrateLegacySessionToDraft();
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function reconcileLocalSessionWithDrafts() {
+    // Never overwrite or interrupt a live running exam.
+    if (isExamActive()) return false;
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (raw && window.AppDB && typeof AppDB.getDraft === 'function') {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.draftId) {
+          const idbDraft = await AppDB.getDraft(parsed.draftId);
+          if (idbDraft && (idbDraft.status === 'completed' || idbDraft.status === 'discarded')) {
+            localStorage.removeItem(SESSION_KEY);
+          } else if (idbDraft && idbDraft.status === 'in_progress' && String(idbDraft.updatedAt || '') > String(parsed.updatedAt || '')) {
+            try {
+              localStorage.setItem(SESSION_KEY, JSON.stringify({
+                isStarted: false,
+                isPaused: !!idbDraft.isPaused,
+                isFinished: false,
+                draftId: idbDraft.id,
+                cur: idbDraft.cur || 0,
+                remTime: idbDraft.remTime,
+                ans: { ...(idbDraft.ans || {}) },
+                stat: { ...(idbDraft.stat || {}) },
+                timeSpent: { ...(idbDraft.timeSpent || {}) },
+                stars: { ...(idbDraft.stars || {}) },
+                notes: { ...(idbDraft.notes || {}) },
+                srsFlags: { ...(idbDraft.srsFlags || {}) },
+                tutorChecked: { ...(idbDraft.tutorChecked || {}) },
+                candidate: idbDraft.candidate || AppDB.getSettings().candidateName || 'CANDIDATE 101',
+                meta: { ...(idbDraft.meta || {}) },
+                updatedAt: idbDraft.updatedAt,
+                questions: idbDraft.questions || []
+              }));
+            } catch (e) {}
+          }
+        }
+      }
+    } catch (e) {}
+    await checkExistingSession();
+    return true;
+  }
+
+  async function checkExistingSession() {
+    const banner = document.getElementById('resume-banner');
+    if (!banner) return;
+    try {
+      if (!isExamActive()) {
+        await migrateLegacySessionToDraft();
+      }
+      let latestDraft = null;
+      if (window.AppDB && typeof AppDB.getActiveDrafts === 'function') {
+        const activeDrafts = await AppDB.getActiveDrafts();
+        latestDraft = activeDrafts[0] || null;
+      }
+      if (!latestDraft) {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && !parsed.isFinished && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+            latestDraft = buildDraftFromLocalSession(parsed);
+          }
+        }
+      }
+      if (latestDraft) {
+        bannerDraftId = latestDraft.id || null;
+        const total = Array.isArray(latestDraft.questions) ? latestDraft.questions.length : 0;
+        const answered = latestDraft.ans ? Object.keys(latestDraft.ans).filter(k => latestDraft.ans[k] !== undefined && latestDraft.ans[k] !== null).length : 0;
+        const curQ = Math.min(Math.max(1, (Number(latestDraft.cur) || 0) + 1), Math.max(1, total));
+        const modeTxt = normalizeMode(latestDraft.mode) === 'practice' ? 'Practice' : 'Test';
+        const timeSec = modeTxt === 'Practice'
+          ? Object.values(latestDraft.timeSpent || {}).reduce((a, b) => a + (b || 0), 0)
+          : Math.max(0, Number(latestDraft.remTime) || 0);
+        const mm = String(Math.floor(timeSec / 60)).padStart(2, '0');
+        const ss = String(timeSec % 60).padStart(2, '0');
+        const timeLabel = modeTxt === 'Practice' ? `${mm}:${ss} elapsed` : `${mm}:${ss} left`;
+        const titleEl = document.getElementById('resume-banner-title');
+        const descEl = document.getElementById('resume-banner-desc');
+        if (titleEl) titleEl.innerText = `Unfinished ${modeTxt}: ${latestDraft.title || 'Mock Test'}`;
+        if (descEl) descEl.innerText = `Q${curQ}/${total} • ${answered} answered • ${timeLabel}${latestDraft.filterLabel && latestDraft.filterLabel !== 'All Questions' ? ` • ${latestDraft.filterLabel}` : ''}`;
+        banner.classList.remove('hidden');
+      } else {
+        bannerDraftId = null;
+        banner.classList.add('hidden');
       }
     } catch (e) {}
   }
@@ -263,6 +432,7 @@ window.AppExam = (() => {
       filterLabel: ACTIVE_META.filterLabel || 'All Questions',
       mode: normalizeMode(ACTIVE_META.mode),
       status: state.isFinished ? 'completed' : 'in_progress',
+      isPaused: !!state.isPaused,
       cur: state.cur || 0,
       ans: { ...state.ans },
       stat: { ...state.stat },
@@ -285,6 +455,7 @@ window.AppExam = (() => {
     try {
       const draft = await AppDB.getDraft(draftId);
       if (!draft || draft.status !== 'in_progress' || !Array.isArray(draft.questions) || draft.questions.length === 0) {
+        await checkExistingSession();
         return window.showToast('Saved draft is no longer available.', 'warn');
       }
       ACTIVE_META = {
@@ -335,7 +506,17 @@ window.AppExam = (() => {
       if (state.draftId === draftId) {
         state.draftId = null;
         localStorage.removeItem(SESSION_KEY);
+      } else {
+        try {
+          const raw = localStorage.getItem(SESSION_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.draftId === draftId) localStorage.removeItem(SESSION_KEY);
+          }
+        } catch (e) {}
       }
+      if (bannerDraftId === draftId) bannerDraftId = null;
+      await checkExistingSession();
       const cfg = AppDB.getSettings();
       if (cfg.driveUrl && cfg.autoBackupDrive) AppSync.runFullDriveSync(true);
       if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
@@ -343,61 +524,86 @@ window.AppExam = (() => {
     } catch (e) {}
   }
 
-  function resumeSavedTest() {
+  async function resumeSavedTest() {
     try {
+      if (bannerDraftId && window.AppDB && typeof AppDB.getDraft === 'function') {
+        const syncedDraft = await AppDB.getDraft(bannerDraftId);
+        if (syncedDraft && syncedDraft.status === 'in_progress' && Array.isArray(syncedDraft.questions) && syncedDraft.questions.length > 0) {
+          return await resumeDraft(bannerDraftId);
+        }
+      }
       const raw = localStorage.getItem(SESSION_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
+      if (parsed && parsed.draftId && window.AppDB && typeof AppDB.getDraft === 'function') {
+        const idbDraft = await AppDB.getDraft(parsed.draftId);
+        if (idbDraft && idbDraft.status === 'in_progress' && Array.isArray(idbDraft.questions) && idbDraft.questions.length > 0) {
+          return await resumeDraft(idbDraft.id);
+        }
+        if (idbDraft && (idbDraft.status === 'completed' || idbDraft.status === 'discarded')) {
+          localStorage.removeItem(SESSION_KEY);
+          await checkExistingSession();
+          return window.showToast('That session was already completed or discarded on another device.', 'info');
+        }
+      }
       ACTIVE_META = parsed.meta || ACTIVE_META;
       QUESTIONS_DATA = normalizeQuestions(parsed.questions || [], ACTIVE_META);
       const safeCur = Math.min(Math.max(0, Number(parsed.cur) || 0), Math.max(0, QUESTIONS_DATA.length - 1));
+      const fallbackDraftId = parsed.draftId || `draft_legacy_${ACTIVE_META.sourceTestId || ACTIVE_META.id || 'custom'}_${QUESTIONS_DATA.length}`;
       state = {
         stars: {},
         notes: {},
         srsFlags: {},
         tutorChecked: {},
-        draftId: parsed.draftId || null,
         ...parsed,
+        draftId: fallbackDraftId,
         cur: safeCur,
         isStarted: true,
         isFinished: false,
         isPaused: false
       };
+      saveSession({ forceIdb: true });
       launchExamUI();
     } catch (e) {
       window.showToast('Could not resume session.', 'error');
     }
   }
 
-  function discardSavedState() {
+  async function discardSavedState() {
     try {
+      let targetDraftId = bannerDraftId;
       const raw = localStorage.getItem(SESSION_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.draftId && window.AppDB && AppDB.discardDraft) {
-          AppDB.discardDraft(parsed.draftId).catch(() => {});
-        }
+        if (!targetDraftId && parsed && parsed.draftId) targetDraftId = parsed.draftId;
+      }
+      if (targetDraftId && window.AppDB && AppDB.discardDraft) {
+        await AppDB.discardDraft(targetDraftId);
       }
     } catch (e) {}
+    bannerDraftId = null;
     localStorage.removeItem(SESSION_KEY);
     const banner = document.getElementById('resume-banner');
     if (banner) banner.classList.add('hidden');
-    if (window.refreshAllDashboardViews) window.refreshAllDashboardViews();
+    if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
   }
 
   function saveSession({ forceIdb = false } = {}) {
     if (!state.isStarted || state.isFinished) return;
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ ...state, questions: QUESTIONS_DATA }));
-    } catch (e) {}
     const now = Date.now();
+    if (!state.draftId) {
+      state.draftId = `draft_${ACTIVE_META.sourceTestId || ACTIVE_META.id || 'custom'}_${now}`;
+    }
+    const updatedAt = new Date(now).toISOString();
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ ...state, updatedAt, questions: QUESTIONS_DATA }));
+    } catch (e) {}
     if (forceIdb || (now - lastIdbDraftSaveAt) >= 5000) {
       lastIdbDraftSaveAt = now;
       if (window.AppDB && typeof AppDB.saveDraft === 'function' && QUESTIONS_DATA.length > 0) {
-        if (!state.draftId) {
-          state.draftId = `draft_${ACTIVE_META.sourceTestId || ACTIVE_META.id || 'custom'}_${now}`;
-        }
-        AppDB.saveDraft(buildDraftRecord()).catch(() => {});
+        const rec = buildDraftRecord();
+        rec.updatedAt = updatedAt;
+        AppDB.saveDraft(rec, { keepTimestamp: true }).catch(() => {});
       }
     }
   }
@@ -419,6 +625,7 @@ window.AppExam = (() => {
     document.getElementById('setup-screen').classList.remove('hidden');
     document.getElementById('results-screen').classList.add('hidden');
     document.getElementById('interactive-review-screen').classList.add('hidden');
+    await checkExistingSession();
     const cfg = AppDB.getSettings();
     if (cfg.driveUrl && cfg.autoBackupDrive) AppSync.runFullDriveSync(true);
     if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
@@ -808,6 +1015,7 @@ window.AppExam = (() => {
     state.isFinished = true;
     const completedDraftId = state.draftId;
     state.draftId = null;
+    if (completedDraftId && bannerDraftId === completedDraftId) bannerDraftId = null;
     closeSubmitModal();
     localStorage.removeItem(SESSION_KEY);
     if (completedDraftId && window.AppDB && typeof AppDB.completeDraft === 'function') {
@@ -847,6 +1055,7 @@ window.AppExam = (() => {
 
     const attemptRecord = {
       id: 'att_' + Date.now(),
+      draftId: completedDraftId || null,
       testId: sourceTestId || ACTIVE_META.id,
       sourceTestId,
       folderId: ACTIVE_META.folderId || 'fld_physics',
@@ -1421,6 +1630,8 @@ window.AppExam = (() => {
     setLoadedQuestions,
     getLoadedQuestions,
     checkExistingSession,
+    flushDraftForSync,
+    reconcileLocalSessionWithDrafts,
     startTest,
     resumeDraft,
     discardDraft,
