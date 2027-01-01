@@ -5,9 +5,10 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win nsis portable",
-    "android:init": "npx cap add android && npx cap sync android",
-    "android:sync": "npx cap sync android",
+    "build:css": "tailwindcss -i ./src/tailwind.css -o ./www/css/tailwind.min.css --minify",
+    "build:win": "npm run build:css && electron-builder --win nsis portable",
+    "android:init": "npm run build:css && npx cap add android && npx cap sync android",
+    "android:sync": "npm run build:css && npx cap sync android",
     "android:open": "npx cap open android"
   },
   "build": {
@@ -25,8 +26,18 @@
     "win": {
       "icon": "assets/icon.ico",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -38,11 +49,14 @@
   },
   "dependencies": {
     "@capacitor/android": "^6.1.2",
-    "@capacitor/core": "^6.1.2"
+    "@capacitor/core": "^6.1.2",
+    "@capgo/capacitor-updater": "^6.54.14",
+    "adm-zip": "^0.5.18"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
     "electron": "^32.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "tailwindcss": "^3.4.19"
   }
 }

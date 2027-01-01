@@ -1,0 +1,83 @@
+name: Deploy OTA Web Bundle (GitHub Pages)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy-ota:
+    name: Build & Deploy OTA Bundle
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build offline Tailwind CSS & package OTA bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "nta-cbt-air1/package.json" ]; then cd nta-cbt-air1; fi
+          npm install
+          npm run build:css
+
+          rm -rf ota-site
+          mkdir -p ota-site/ota
+          touch ota-site/.nojekyll
+
+          VERSION="$(date -u +%Y%m%d.%H%M%S)"
+          (cd www && zip -r ../ota-site/ota/web-bundle.zip .)
+
+          cat > ota-site/ota/version.json <<EOF
+          {
+            "version": "${VERSION}",
+            "url": "https://harivansh705-lang.github.io/nta-cbt-app/ota/web-bundle.zip"
+          }
+          EOF
+
+          cat > ota-site/index.html <<EOF
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8">
+            <meta http-equiv="refresh" content="0; url=https://github.com/harivansh705-lang/nta-cbt-app/releases/latest">
+            <title>NTA CBT Portal AIR 1 — OTA</title>
+          </head>
+          <body>
+            <p>NTA CBT Portal AIR 1 OTA endpoint. Latest installers: <a href="https://github.com/harivansh705-lang/nta-cbt-app/releases/latest">GitHub Releases</a>.</p>
+          </body>
+          </html>
+          EOF
+
+          echo "Published OTA version: ${VERSION}"
+          cat ota-site/ota/version.json
+          ls -lh ota-site/ota/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ota-site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,6 +1,7 @@
 const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const path = require('path');
 const { startLanSyncServer } = require('./syncServer');
+const { getStartPagePath, checkAndDownloadOtaUpdate } = require('./otaUpdater');
 
 let mainWindow = null;
 let syncPin = String(Math.floor(100000 + Math.random() * 900000));
@@ -61,7 +62,31 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, '..', 'www', 'index.html'));
+  const bundledIndex = path.join(__dirname, '..', 'www', 'index.html');
+  const { filePath, isOta } = getStartPagePath(bundledIndex, app.getPath('userData'));
+  let fellBack = false;
+
+  const fallbackToBundled = () => {
+    if (isOta && !fellBack && mainWindow && !mainWindow.isDestroyed()) {
+      fellBack = true;
+      mainWindow.loadFile(bundledIndex).catch(() => {});
+    }
+  };
+
+  if (isOta) {
+    const onFailLoad = (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (isMainFrame) {
+        mainWindow.webContents.removeListener('did-fail-load', onFailLoad);
+        fallbackToBundled();
+      }
+    };
+    mainWindow.webContents.on('did-fail-load', onFailLoad);
+    mainWindow.webContents.once('did-finish-load', () => {
+      mainWindow.webContents.removeListener('did-fail-load', onFailLoad);
+    });
+  }
+
+  mainWindow.loadFile(filePath).catch(fallbackToBundled);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -75,6 +100,11 @@ function createWindow() {
 app.whenReady().then(() => {
   lanServerHandle = startLanSyncServer(() => syncPin, requestRendererMerge);
   createWindow();
+
+  // Check for OTA web-bundle updates in the background for the next launch.
+  setTimeout(() => {
+    checkAndDownloadOtaUpdate(app.getPath('userData')).catch(() => {});
+  }, 2500);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -5,6 +5,11 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
 jobs:
   build-android-apk:
     name: Build Android APK
@@ -23,6 +28,7 @@ jobs:
         run: |
           if [ -f "nta-cbt-air1/package.json" ]; then cd nta-cbt-air1; fi
           npm install
+          npm run build:css
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
           MANIFEST="android/app/src/main/AndroidManifest.xml"
@@ -57,8 +63,38 @@ jobs:
         run: |
           if [ -f "nta-cbt-air1/package.json" ]; then cd nta-cbt-air1; fi
           npm install
+          npm run build:css
           npx electron-builder --win nsis portable --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: NTA-CBT-AIR1-Windows-EXE
           path: "**/dist-win/*.exe"
+
+  publish-latest-release:
+    name: Update Rolling Latest Release
+    runs-on: ubuntu-latest
+    needs: [ build-android-apk, build-windows-exe ]
+    if: always() && (needs.build-android-apk.result == 'success' || needs.build-windows-exe.result == 'success')
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        shell: bash
+        run: |
+          find release-assets -type f -exec ls -lh {} +
+
+      - name: Publish to rolling latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: NTA CBT Portal AIR 1 (Latest)
+          body: "Always-current Android APK and Windows EXE installers for NTA CBT Portal AIR 1. Web UI updates also ship automatically over the air via GitHub Pages."
+          make_latest: "true"
+          fail_on_unmatched_files: false
+          files: |
+            release-assets/**/*.apk
+            release-assets/**/*.exe

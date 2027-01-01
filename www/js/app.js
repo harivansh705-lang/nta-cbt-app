@@ -158,6 +158,12 @@ window.AppUI = (() => {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
+
+    // Offline-safe background OTA check for Capacitor Android
+    if (window.AppOTA) {
+      window.AppOTA.notifyReady();
+      setTimeout(() => { window.AppOTA.checkForUpdate(); }, 1500);
+    }
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {

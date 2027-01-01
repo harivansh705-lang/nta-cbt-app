@@ -1,15 +1,17 @@
-const CACHE_NAME = 'nta-cbt-air1-v3';
+const CACHE_NAME = 'nta-cbt-air1-v4';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  './css/tailwind.min.css',
   './js/db.js',
   './js/sync.js',
   './js/srs.js',
   './js/ai.js',
   './js/exam.js',
+  './js/ota.js',
   './js/app.js'
 ];
 
@@ -23,6 +25,6 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const u = e.request.url;
-  if (u.includes('/api/') || u.includes('script.google.com') || u.includes('generativelanguage.googleapis.com')) return;
+  if (u.includes('/api/') || u.includes('/ota/') || u.includes('script.google.com') || u.includes('generativelanguage.googleapis.com')) return;
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).catch(() => r)));
 });

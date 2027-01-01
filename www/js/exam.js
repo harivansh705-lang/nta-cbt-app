@@ -872,6 +872,7 @@ window.AppExam = (() => {
   }
 
   function getLastAttempt() { return LAST_ATTEMPT; }
+  function isExamActive() { return !!(state.isStarted && !state.isFinished); }
 
   // Windows / Desktop Keyboard Shortcuts during active Exam
   window.addEventListener('keydown', (e) => {
@@ -934,6 +935,7 @@ window.AppExam = (() => {
     reviewAiAction,
     reviewNext,
     reviewPrev,
-    getLastAttempt
+    getLastAttempt,
+    isExamActive
   };
 })();

@@ -10,8 +10,8 @@
   <link rel="icon" type="image/png" href="./icon-192.png">
   <title>NTA CBT Portal AIR 1</title>
 
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Tailwind CSS (Locally Bundled for 100% Offline Use) -->
+  <link rel="stylesheet" href="./css/tailwind.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
   <!-- KaTeX for High-Yield Mathematical Typography -->
@@ -53,7 +53,7 @@
     /* Clean Multi-Page Print Layout + Filtered Mistakes-Only Print Mode */
     @media print {
       body, html { height: auto !important; overflow: visible !important; background: white !important; }
-      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box { display: none !important; }
+      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box, #ota-update-banner { display: none !important; }
       #results-screen { display: block !important; position: static !important; height: auto !important; overflow: visible !important; background: white !important; padding: 0 !important; }
       .print-hide { display: none !important; }
       body.print-mistakes-only .print-non-key { display: none !important; }
@@ -889,6 +889,7 @@
   <script src="./js/srs.js"></script>
   <script src="./js/sync.js"></script>
   <script src="./js/exam.js"></script>
+  <script src="./js/ota.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>
