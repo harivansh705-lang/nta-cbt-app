@@ -218,28 +218,33 @@ window.AppAnalytics = (() => {
 
   // ---------------- TEST & CHAPTER MASTERY ----------------
   function computeTestMastery(test, allAttempts) {
-    const qs = (test && test.questions) || [];
+    const qs = (test && Array.isArray(test.questions)) ? test.questions : [];
     const total = qs.length;
     if (total === 0) return { total: 0, correct: 0, wrong: 0, unattempted: 0, acc: null, pctDone: 0 };
 
-    const qKeys = qs.map((q, i) => (q._meta && q._meta.qKey) || (window.AppDB ? AppDB.makeQuestionKey(test.id, i, q.text || q.q) : `${test.id}_${i}`));
     const keyToIdx = new Map();
-    qKeys.forEach((k, i) => keyToIdx.set(k, i));
+    qs.forEach((q, i) => {
+      if (!q) return;
+      const k = (q._meta && q._meta.qKey) || (window.AppDB ? AppDB.makeQuestionKey(test.id, i, q.text || q.q || '') : `${test.id}_${i}`);
+      keyToIdx.set(k, i);
+    });
 
     const testAtts = (allAttempts || [])
-      .filter(a => (a.sourceTestId || a.testId) === test.id)
+      .filter(a => a && (a.sourceTestId || a.testId) === test.id)
       .sort((a, b) => String(b.completedAt || '').localeCompare(String(a.completedAt || '')));
 
     const latest = new Map();
     for (const att of testAtts) {
-      const aQs = att.questions || [];
+      const aQs = Array.isArray(att.questions) ? att.questions : [];
       const aKeys = Array.isArray(att.questionKeys) ? att.questionKeys : [];
       for (let i = 0; i < aQs.length; i++) {
+        const aq = aQs[i];
+        if (!aq) continue;
         let origIdx = -1;
-        const ak = aKeys[i] || (aQs[i] && aQs[i]._meta && aQs[i]._meta.qKey);
+        const ak = aKeys[i] || (aq._meta && aq._meta.qKey);
         if (ak && keyToIdx.has(ak)) origIdx = keyToIdx.get(ak);
-        else if (aQs.length === total && aQs[i] && qs[i] && (aQs[i].text || aQs[i].q) === (qs[i].text || qs[i].q)) origIdx = i;
-        if (origIdx < 0 || latest.has(origIdx)) continue;
+        else if (aQs.length === total && qs[i] && (aq.text || aq.q) === (qs[i].text || qs[i].q)) origIdx = i;
+        if (origIdx < 0 || !qs[origIdx] || latest.has(origIdx)) continue;
         const ans = att.ans ? att.ans[i] : undefined;
         if (ans === undefined) continue;
         latest.set(origIdx, ans === qs[origIdx].correct ? 'correct' : 'wrong');
@@ -248,7 +253,7 @@ window.AppAnalytics = (() => {
 
     let correct = 0, wrong = 0;
     latest.forEach(st => { if (st === 'correct') correct++; else wrong++; });
-    const unattempted = total - correct - wrong;
+    const unattempted = Math.max(0, total - correct - wrong);
     const attempted = correct + wrong;
     const acc = attempted > 0 ? Math.round((correct / attempted) * 100) : null;
     const pctDone = Math.round((attempted / total) * 100);

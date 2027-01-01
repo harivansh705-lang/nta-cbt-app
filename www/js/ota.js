@@ -210,6 +210,23 @@ window.AppOTA = (() => {
     }
   }
 
+  // Immediately clear any stale Service Worker cache inside native Capacitor APK
+  // so old cached JS/CSS can never mismatch a newly loaded OTA bundle.
+  try {
+    if (getCapacitorUpdater() || (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())) {
+      if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations()
+          .then(regs => Promise.all(regs.map(r => r.unregister())))
+          .catch(() => {});
+      }
+      if ('caches' in window && caches.keys) {
+        caches.keys()
+          .then(ks => Promise.all(ks.filter(k => k.startsWith('nta-cbt-')).map(k => caches.delete(k))))
+          .catch(() => {});
+      }
+    }
+  } catch (e) {}
+
   // Mark working bundle ready immediately on script evaluation so rollbacks never happen.
   notifyReady();
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nta-cbt-air1-v10';
+const CACHE_NAME = 'nta-cbt-air1-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -53,16 +53,25 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const u = e.request.url;
+  if (e.request.method !== 'GET') return;
   if (u.includes('/api/') || u.includes('/ota/') || u.includes('script.google.com') || u.includes('generativelanguage.googleapis.com')) return;
-  if (e.request.mode === 'navigate' || u.endsWith('/index.html')) {
+
+  const isCodeAsset = e.request.mode === 'navigate'
+    || u.endsWith('/index.html')
+    || u.includes('/js/')
+    || u.includes('/css/');
+
+  if (isCodeAsset) {
     e.respondWith(
       fetch(e.request)
         .then(res => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then(c => c.put(e.request, clone)).catch(() => {});
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then(c => c.put(e.request, clone)).catch(() => {});
+          }
           return res;
         })
-        .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
+        .catch(() => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('./index.html') : r)))
     );
     return;
   }

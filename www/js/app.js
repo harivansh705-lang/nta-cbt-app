@@ -134,10 +134,41 @@ window.AppUI = (() => {
   }
 
   async function init() {
-    await AppDB.ensureDefaultFolders();
-    if (window.AppTheme) AppTheme.init();
-    if (window.AppTags) await AppTags.refreshCache();
-    loadSettingsInputs();
+    const isNativeCapacitor = !!(
+      window.Capacitor &&
+      (typeof window.Capacitor.isNativePlatform === 'function'
+        ? window.Capacitor.isNativePlatform()
+        : (typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() !== 'web'))
+    );
+
+    if (isNativeCapacitor) {
+      // Never let a Service Worker cache mask Capgo OTA bundles inside the native APK.
+      try {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+          navigator.serviceWorker.getRegistrations()
+            .then(regs => Promise.all(regs.map(r => r.unregister())))
+            .catch(() => {});
+        }
+        if ('caches' in window && caches.keys) {
+          caches.keys()
+            .then(ks => Promise.all(ks.filter(k => k.startsWith('nta-cbt-')).map(k => caches.delete(k))))
+            .catch(() => {});
+        }
+      } catch (e) {}
+    } else if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    // Offline-safe background OTA check for Capacitor Android
+    if (window.AppOTA) {
+      window.AppOTA.notifyReady();
+      setTimeout(() => { window.AppOTA.checkForUpdate(); }, 1500);
+    }
+
+    try { if (window.AppTheme) AppTheme.init(); } catch (e) { console.error('Theme init failed:', e); }
+    try { await AppDB.ensureDefaultFolders(); } catch (e) { console.error('Folder init failed:', e); }
+    try { if (window.AppTags) await AppTags.refreshCache(); } catch (e) { console.error('Tag init failed:', e); }
+    try { loadSettingsInputs(); } catch (e) { console.error('Settings load failed:', e); }
 
     const inputField = document.getElementById('input-modal-field');
     if (inputField) {
@@ -160,40 +191,11 @@ window.AppUI = (() => {
       }
     });
 
-    await AppExam.checkExistingSession();
-    AppSync.initElectronSyncListener();
-    await AppSync.refreshSyncModalUI();
-    await refreshAllDashboardViews();
-    switchDashTab('setup');
-
-    const isNativeCapacitor = !!(
-      window.Capacitor &&
-      (typeof window.Capacitor.isNativePlatform === 'function'
-        ? window.Capacitor.isNativePlatform()
-        : (typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() !== 'web'))
-    );
-
-    if (isNativeCapacitor) {
-      // Never let a Service Worker cache mask Capgo OTA bundles inside the native APK.
-      if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
-        navigator.serviceWorker.getRegistrations()
-          .then(regs => Promise.all(regs.map(r => r.unregister())))
-          .catch(() => {});
-      }
-      if ('caches' in window && caches.keys) {
-        caches.keys()
-          .then(ks => Promise.all(ks.filter(k => k.startsWith('nta-cbt-')).map(k => caches.delete(k))))
-          .catch(() => {});
-      }
-    } else if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    }
-
-    // Offline-safe background OTA check for Capacitor Android
-    if (window.AppOTA) {
-      window.AppOTA.notifyReady();
-      setTimeout(() => { window.AppOTA.checkForUpdate(); }, 1500);
-    }
+    try { await AppExam.checkExistingSession(); } catch (e) { console.error('Session check failed:', e); }
+    try { AppSync.initElectronSyncListener(); } catch (e) { console.error('Electron sync init failed:', e); }
+    try { await AppSync.refreshSyncModalUI(); } catch (e) { console.error('Sync UI refresh failed:', e); }
+    try { await refreshAllDashboardViews(); } catch (e) { console.error('Dashboard refresh failed:', e); }
+    try { switchDashTab('setup'); } catch (e) { console.error('Tab switch failed:', e); }
   }
 
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -269,16 +271,19 @@ window.AppUI = (() => {
   }
 
   async function refreshAllDashboardViews() {
+    const safeRun = async (label, fn) => {
+      try { await fn(); } catch (e) { console.error(`Dashboard refresh (${label}) failed:`, e); }
+    };
     if (window.AppExam && typeof window.AppExam.isExamActive === 'function' && !window.AppExam.isExamActive()) {
-      await window.AppExam.checkExistingSession();
+      await safeRun('session', () => window.AppExam.checkExistingSession());
     }
-    await populateFolderSelects();
-    await renderHomeOverview();
-    await renderFoldersAndTests();
-    await renderAttemptsHistory();
-    await AppSRS.refreshSrsDashboard();
-    await renderMistakeNotebook();
-    await renderTrashBin();
+    await safeRun('folders', populateFolderSelects);
+    await safeRun('home', renderHomeOverview);
+    await safeRun('library', renderFoldersAndTests);
+    await safeRun('history', renderAttemptsHistory);
+    await safeRun('srs', () => AppSRS.refreshSrsDashboard());
+    await safeRun('mistakes', renderMistakeNotebook);
+    await safeRun('trash', renderTrashBin);
   }
   window.refreshAllDashboardViews = refreshAllDashboardViews;
 
