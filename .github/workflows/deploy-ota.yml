@@ -48,7 +48,7 @@ jobs:
           cat > ota-site/ota/version.json <<EOF
           {
             "version": "${VERSION}",
-            "url": "https://harivansh705-lang.github.io/nta-cbt-app/ota/web-bundle.zip"
+            "url": "https://harivansh705-lang.github.io/nta-cbt-app/ota/web-bundle.zip?v=${VERSION}"
           }
           EOF
 

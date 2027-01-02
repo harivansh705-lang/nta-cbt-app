@@ -158,6 +158,18 @@ window.AppOTA = (() => {
     }
   }
 
+  function withVersionParam(url, version) {
+    try {
+      const u = new URL(url);
+      if (!u.searchParams.has('v') && version) {
+        u.searchParams.set('v', version);
+      }
+      return u.toString();
+    } catch (e) {
+      return url.includes('?') ? url : `${url}?v=${encodeURIComponent(version || Date.now())}`;
+    }
+  }
+
   async function checkForUpdate() {
     if (checkInFlight) return;
     try {
@@ -187,7 +199,7 @@ window.AppOTA = (() => {
       if (!isNewerVersion(remoteVersion, currentVersion)) return;
 
       const bundle = await updater.download({
-        url: remoteUrl,
+        url: withVersionParam(remoteUrl, remoteVersion),
         version: remoteVersion
       });
       if (!bundle || !bundle.id) return;
@@ -263,7 +275,7 @@ window.AppOTA = (() => {
         }
 
         emit('updating', `Downloading v${remoteVersion}...`, remoteVersion);
-        const bundle = await updater.download({ url: remoteUrl, version: remoteVersion });
+        const bundle = await updater.download({ url: withVersionParam(remoteUrl, remoteVersion), version: remoteVersion });
         if (!bundle || !bundle.id) {
           emit('error', 'Download failed. Staying on current version.');
           return { state: 'error', message: 'Download failed.' };

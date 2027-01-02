@@ -112,7 +112,8 @@ async function checkAndDownloadOtaUpdate(userDataPath) {
       return { updated: false, reason: 'up_to_date', version: installedVersion };
     }
 
-    const zipResp = await fetchWithTimeout(remoteUrl, DOWNLOAD_TIMEOUT_MS);
+    const zipUrl = remoteUrl.includes('?') ? remoteUrl : `${remoteUrl}?v=${encodeURIComponent(remoteVersion)}`;
+    const zipResp = await fetchWithTimeout(zipUrl, DOWNLOAD_TIMEOUT_MS);
     if (!zipResp.ok) return { updated: false, reason: 'download_http_error' };
 
     const contentLen = parseInt(zipResp.headers.get('content-length') || '0', 10);
