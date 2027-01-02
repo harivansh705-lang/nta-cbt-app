@@ -297,6 +297,22 @@ window.AppExam = (() => {
     return true;
   }
 
+  function formatDraftSummary(d) {
+    const total = Array.isArray(d.questions) ? d.questions.length : (d.questionKeys ? d.questionKeys.length : 0);
+    const answered = d.ans ? Object.keys(d.ans).filter(k => d.ans[k] !== undefined && d.ans[k] !== null).length : 0;
+    const curQ = Math.min(Math.max(1, (Number(d.cur) || 0) + 1), Math.max(1, total));
+    const isPractice = normalizeMode(d.mode) === 'practice';
+    const modeTxt = isPractice ? 'Practice' : 'Test';
+    const timeSec = isPractice
+      ? Object.values(d.timeSpent || {}).reduce((a, b) => a + (b || 0), 0)
+      : Math.max(0, Number(d.remTime) || 0);
+    const mm = String(Math.floor(timeSec / 60)).padStart(2, '0');
+    const ss = String(timeSec % 60).padStart(2, '0');
+    const timeLabel = isPractice ? `${mm}:${ss} elapsed` : `${mm}:${ss} left`;
+    const updatedLabel = d.updatedAt ? new Date(d.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'recently';
+    return { total, answered, curQ, isPractice, modeTxt, timeLabel, updatedLabel };
+  }
+
   async function checkExistingSession() {
     const banner = document.getElementById('resume-banner');
     if (!banner) return;
@@ -304,36 +320,69 @@ window.AppExam = (() => {
       if (!isExamActive()) {
         await migrateLegacySessionToDraft();
       }
-      let latestDraft = null;
+      let activeDrafts = [];
       if (window.AppDB && typeof AppDB.getActiveDrafts === 'function') {
-        const activeDrafts = await AppDB.getActiveDrafts();
-        latestDraft = activeDrafts[0] || null;
+        activeDrafts = await AppDB.getActiveDrafts();
       }
-      if (!latestDraft) {
+      // Fallback if IDB returned empty but legacy localStorage has an unfinished session
+      if (activeDrafts.length === 0) {
         const raw = localStorage.getItem(SESSION_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && !parsed.isFinished && Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-            latestDraft = buildDraftFromLocalSession(parsed);
+            const legacy = buildDraftFromLocalSession(parsed);
+            if (legacy) activeDrafts = [legacy];
           }
         }
       }
-      if (latestDraft) {
-        bannerDraftId = latestDraft.id || null;
-        const total = Array.isArray(latestDraft.questions) ? latestDraft.questions.length : 0;
-        const answered = latestDraft.ans ? Object.keys(latestDraft.ans).filter(k => latestDraft.ans[k] !== undefined && latestDraft.ans[k] !== null).length : 0;
-        const curQ = Math.min(Math.max(1, (Number(latestDraft.cur) || 0) + 1), Math.max(1, total));
-        const modeTxt = normalizeMode(latestDraft.mode) === 'practice' ? 'Practice' : 'Test';
-        const timeSec = modeTxt === 'Practice'
-          ? Object.values(latestDraft.timeSpent || {}).reduce((a, b) => a + (b || 0), 0)
-          : Math.max(0, Number(latestDraft.remTime) || 0);
-        const mm = String(Math.floor(timeSec / 60)).padStart(2, '0');
-        const ss = String(timeSec % 60).padStart(2, '0');
-        const timeLabel = modeTxt === 'Practice' ? `${mm}:${ss} elapsed` : `${mm}:${ss} left`;
-        const titleEl = document.getElementById('resume-banner-title');
-        const descEl = document.getElementById('resume-banner-desc');
-        if (titleEl) titleEl.innerText = `Unfinished ${modeTxt}: ${latestDraft.title || 'Mock Test'}`;
-        if (descEl) descEl.innerText = `Q${curQ}/${total} • ${answered} answered • ${timeLabel}${latestDraft.filterLabel && latestDraft.filterLabel !== 'All Questions' ? ` • ${latestDraft.filterLabel}` : ''}`;
+      activeDrafts = activeDrafts.filter(d => d && Array.isArray(d.questions) && d.questions.length > 0);
+      activeDrafts.sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+
+      if (activeDrafts.length > 0) {
+        bannerDraftId = activeDrafts[0].id || null;
+        const countEl = document.getElementById('resume-banner-count');
+        const listEl = document.getElementById('resume-banner-list');
+        if (countEl) countEl.innerText = `${activeDrafts.length}`;
+
+        if (listEl) {
+          const esc = (s) => (window.escapeHtml ? window.escapeHtml(s) : String(s || ''));
+          listEl.innerHTML = activeDrafts.map(d => {
+            const info = formatDraftSummary(d);
+            const modeBadge = info.isPractice
+              ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Practice</span>'
+              : '<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold">Test</span>';
+            const filterBadge = d.filterLabel && d.filterLabel !== 'All Questions'
+              ? `<span class="px-1.5 py-0.5 rounded-md bg-white text-amber-900 border border-amber-200 text-[10px] font-semibold">${esc(d.filterLabel)}</span>`
+              : '';
+            const safeId = esc(d.id).replace(/'/g, '&#39;');
+            return `
+              <div class="p-3 bg-white border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="font-extrabold text-xs sm:text-sm text-slate-900 truncate max-w-[260px] sm:max-w-sm">${esc(d.title || 'Mock Test')}</span>
+                    ${modeBadge}
+                    ${filterBadge}
+                  </div>
+                  <div class="text-[11px] text-slate-600 mt-0.5">
+                    Q<strong>${info.curQ}/${info.total}</strong> &bull; <strong>${info.answered}</strong> answered &bull; ${info.timeLabel} &bull; Saved ${esc(info.updatedLabel)}
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 flex-none">
+                  <button type="button" onclick="AppExam.discardDraft('${safeId}')" class="px-2.5 py-1.5 bg-white hover:bg-red-50 text-red-700 border border-red-200 rounded-lg text-[11px] font-bold">Discard</button>
+                  <button type="button" onclick="AppExam.resumeDraft('${safeId}')" class="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-extrabold shadow-xs">▶ Resume</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        } else {
+          // Legacy single-line fallback
+          const first = activeDrafts[0];
+          const info = formatDraftSummary(first);
+          const titleEl = document.getElementById('resume-banner-title');
+          const descEl = document.getElementById('resume-banner-desc');
+          if (titleEl) titleEl.innerText = `Unfinished ${info.modeTxt}: ${first.title || 'Mock Test'}`;
+          if (descEl) descEl.innerText = `Q${info.curQ}/${info.total} • ${info.answered} answered • ${info.timeLabel}`;
+        }
         banner.classList.remove('hidden');
       } else {
         bannerDraftId = null;
@@ -512,7 +561,7 @@ window.AppExam = (() => {
     }
   }
 
-  async function discardDraft(draftId) {
+  async function performDiscardDraft(draftId, onConfirmed) {
     try {
       await AppDB.discardDraft(draftId);
       if (state.draftId === draftId) {
@@ -532,8 +581,29 @@ window.AppExam = (() => {
       const cfg = AppDB.getSettings();
       if (cfg.driveUrl && cfg.autoBackupDrive) AppSync.runFullDriveSync(true);
       if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
-      window.showToast('Draft discarded.', 'info');
+      if (typeof onConfirmed === 'function') onConfirmed();
+      window.showToast('Resumable session discarded.', 'info');
     } catch (e) {}
+  }
+
+  async function discardDraft(draftId, { confirmed = false, onConfirmed = null } = {}) {
+    if (!draftId) return;
+    if (!confirmed && window.AppUI && typeof AppUI.openConfirmModal === 'function') {
+      let label = 'this resumable session';
+      try {
+        const d = window.AppDB && AppDB.getDraft ? await AppDB.getDraft(draftId) : null;
+        if (d && d.title) label = `"${d.title}"`;
+      } catch (e) {}
+      AppUI.openConfirmModal({
+        title: 'Discard Resumable Test?',
+        message: `Are you sure you want to discard ${label}? All saved answers, timer progress, and question statuses in this session will be removed.`,
+        confirmText: 'Discard Test',
+        danger: true,
+        onConfirm: async () => { await performDiscardDraft(draftId, onConfirmed); }
+      });
+      return;
+    }
+    await performDiscardDraft(draftId, onConfirmed);
   }
 
   async function resumeSavedTest() {
@@ -581,7 +651,7 @@ window.AppExam = (() => {
     }
   }
 
-  async function discardSavedState() {
+  async function performDiscardSavedState() {
     try {
       let targetDraftId = bannerDraftId;
       const raw = localStorage.getItem(SESSION_KEY);
@@ -595,9 +665,23 @@ window.AppExam = (() => {
     } catch (e) {}
     bannerDraftId = null;
     localStorage.removeItem(SESSION_KEY);
-    const banner = document.getElementById('resume-banner');
-    if (banner) banner.classList.add('hidden');
+    await checkExistingSession();
     if (window.refreshAllDashboardViews) await window.refreshAllDashboardViews();
+    window.showToast('Resumable session discarded.', 'info');
+  }
+
+  async function discardSavedState({ confirmed = false } = {}) {
+    if (!confirmed && window.AppUI && typeof AppUI.openConfirmModal === 'function') {
+      AppUI.openConfirmModal({
+        title: 'Discard Resumable Test?',
+        message: 'Are you sure you want to discard this saved test session? All saved progress and answers will be removed.',
+        confirmText: 'Discard Test',
+        danger: true,
+        onConfirm: async () => { await performDiscardSavedState(); }
+      });
+      return;
+    }
+    await performDiscardSavedState();
   }
 
   function saveSession({ forceIdb = false } = {}) {

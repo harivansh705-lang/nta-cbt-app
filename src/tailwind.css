@@ -64,6 +64,7 @@ html.dark #chapter-import-modal > div,
 html.dark #chapter-edit-modal > div,
 html.dark #sync-modal > div,
 html.dark #srs-drill-modal > div,
+html.dark #srs-editor-modal > div,
 html.dark #app-input-modal > div,
 html.dark #app-confirm-modal > div,
 html.dark #global-search-modal > div,
@@ -135,6 +136,10 @@ html.dark .bg-indigo-50\/80 {
   background-color: rgba(79, 70, 229, 0.16) !important;
   border-color: rgba(129, 140, 248, 0.35) !important;
 }
+html.dark .bg-indigo-100 {
+  background-color: rgba(79, 70, 229, 0.28) !important;
+  border-color: rgba(129, 140, 248, 0.4) !important;
+}
 html.dark .text-indigo-950,
 html.dark .text-indigo-900,
 html.dark .text-indigo-800,
@@ -149,15 +154,22 @@ html.dark .bg-blue-50\/20 {
   background-color: rgba(37, 99, 235, 0.14) !important;
   border-color: rgba(96, 165, 250, 0.3) !important;
 }
+html.dark .bg-blue-100 {
+  background-color: rgba(37, 99, 235, 0.26) !important;
+}
 html.dark .text-blue-900,
 html.dark .text-blue-800 {
   color: #bfdbfe !important;
 }
 
 html.dark .bg-emerald-50,
-html.dark .bg-emerald-50\/50 {
+html.dark .bg-emerald-50\/50,
+html.dark .bg-emerald-50\/70 {
   background-color: rgba(16, 185, 129, 0.14) !important;
   border-color: rgba(52, 211, 153, 0.32) !important;
+}
+html.dark .bg-emerald-100 {
+  background-color: rgba(16, 185, 129, 0.26) !important;
 }
 html.dark .text-emerald-950,
 html.dark .text-emerald-900,
@@ -170,6 +182,11 @@ html.dark .bg-amber-50\/90 {
   background-color: rgba(245, 158, 11, 0.14) !important;
   border-color: rgba(251, 191, 36, 0.35) !important;
 }
+html.dark .bg-amber-100,
+html.dark .bg-amber-200 {
+  background-color: rgba(245, 158, 11, 0.28) !important;
+  border-color: rgba(251, 191, 36, 0.42) !important;
+}
 html.dark .text-amber-950,
 html.dark .text-amber-900,
 html.dark .text-amber-800 {
@@ -181,6 +198,11 @@ html.dark .bg-red-50\/50,
 html.dark .bg-rose-50 {
   background-color: rgba(239, 68, 68, 0.14) !important;
   border-color: rgba(248, 113, 113, 0.32) !important;
+}
+html.dark .bg-red-100,
+html.dark .bg-rose-100 {
+  background-color: rgba(225, 29, 72, 0.28) !important;
+  border-color: rgba(251, 113, 133, 0.42) !important;
 }
 html.dark .from-rose-50 {
   background-image: linear-gradient(135deg, rgba(225, 29, 72, 0.22), #111a2e) !important;

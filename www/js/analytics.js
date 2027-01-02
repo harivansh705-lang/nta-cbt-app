@@ -333,33 +333,7 @@ window.AppAnalytics = (() => {
       cursor.setDate(cursor.getDate() - 1);
     }
 
-    // 84-day grid (12 weeks x 7 days)
-    const cells = [];
-    const end = new Date();
-    end.setHours(0, 0, 0, 0);
-    for (let i = 83; i >= 0; i--) {
-      const dt = new Date(end);
-      dt.setDate(end.getDate() - i);
-      const k = toDayKey(dt);
-      cells.push({ key: k, count: dayCounts[k] || 0, label: dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) });
-    }
-
-    return { todayCount, streak, cells, dayCounts };
-  }
-
-  function renderActivityHeatmapHtml(cells, dailyGoal = 60) {
-    const colorFor = (cnt) => {
-      if (cnt <= 0) return 'bg-slate-200/80 dark:bg-slate-800';
-      if (cnt < Math.max(5, dailyGoal * 0.25)) return 'bg-emerald-200';
-      if (cnt < Math.max(15, dailyGoal * 0.6)) return 'bg-emerald-400';
-      if (cnt < dailyGoal) return 'bg-emerald-500';
-      return 'bg-emerald-700';
-    };
-    return `
-      <div class="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
-        ${cells.map(c => `<div title="${c.label}: ${c.count} Qs" class="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-[3px] ${colorFor(c.count)}"></div>`).join('')}
-      </div>
-    `;
+    return { todayCount, streak, dayCounts };
   }
 
   function getDaysToNeet(neetDateStr) {
@@ -384,7 +358,6 @@ window.AppAnalytics = (() => {
     computeChapterMastery,
     renderMasteryBarHtml,
     computeStudyActivity,
-    renderActivityHeatmapHtml,
     getDaysToNeet
   };
 })();

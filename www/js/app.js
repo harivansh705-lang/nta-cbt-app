@@ -308,11 +308,19 @@ window.AppUI = (() => {
 
     // NEET Countdown, Daily Goal & Streak Heatmap
     if (window.AppAnalytics) {
-      const daysLeft = AppAnalytics.getDaysToNeet(cfg.neetExamDate || '2027-05-02');
+      const examDate = cfg.neetExamDate || '2027-05-02';
+      const daysLeft = AppAnalytics.getDaysToNeet(examDate);
       const daysEl = document.getElementById('home-neet-days');
       if (daysEl) daysEl.innerText = daysLeft !== null ? (daysLeft >= 0 ? daysLeft : 0) : '—';
       const dateLbl = document.getElementById('home-neet-date-label');
-      if (dateLbl) dateLbl.innerText = cfg.neetExamDate ? `Target: ${new Date(cfg.neetExamDate + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : 'Set date in Settings';
+      if (dateLbl) {
+        const dt = new Date(`${examDate}T00:00:00`);
+        dateLbl.innerText = !Number.isNaN(dt.getTime())
+          ? `Target: ${dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+          : 'Set Exam Date';
+      }
+      const homeDateInp = document.getElementById('home-neet-date-input');
+      if (homeDateInp && homeDateInp.value !== examDate) homeDateInp.value = examDate;
 
       const goal = Math.max(10, parseInt(cfg.dailyGoalQs, 10) || 60);
       const activity = AppAnalytics.computeStudyActivity(attempts, drafts, srsAll);
@@ -320,11 +328,9 @@ window.AppUI = (() => {
       const gTxt = document.getElementById('home-daily-goal-text');
       const gBar = document.getElementById('home-daily-goal-bar');
       const sEl = document.getElementById('home-streak-days');
-      const hEl = document.getElementById('home-heatmap-grid');
       if (gTxt) gTxt.innerText = `${activity.todayCount} / ${goal} Qs (${pct}%)`;
       if (gBar) gBar.style.width = `${pct}%`;
       if (sEl) sEl.innerText = `${activity.streak} day${activity.streak === 1 ? '' : 's'}`;
-      if (hEl) hEl.innerHTML = AppAnalytics.renderActivityHeatmapHtml(activity.cells, goal);
 
       // Score & Accuracy Trend chart on Home
       const trendEl = document.getElementById('home-trend-chart');
@@ -941,7 +947,8 @@ window.AppUI = (() => {
     const keepLightExam = getChk('set-keep-light-exam', true);
     const geminiApiKey = String(getVal('set-gemini-key', '')).trim();
 
-    AppDB.saveSettings({
+    const prevDate = AppDB.getSettings().neetExamDate || '2027-05-02';
+    const nextPatch = {
       paceTargetSec,
       autoEnrollWrongSrs,
       autoEnrollSlowSrs,
@@ -958,7 +965,11 @@ window.AppUI = (() => {
       theme,
       keepLightExam,
       geminiApiKey
-    });
+    };
+    if (neetExamDate && neetExamDate !== prevDate) {
+      nextPatch.neetExamDateUpdatedAt = new Date().toISOString();
+    }
+    AppDB.saveSettings(nextPatch);
     if (window.AppTheme) {
       AppTheme.setTheme(theme);
       AppTheme.setKeepLightExam(keepLightExam);
@@ -966,6 +977,92 @@ window.AppUI = (() => {
     AppSRS.refreshSrsDashboard();
     renderHomeOverview();
     window.showToast('Preferences, goals & SRS settings saved!', 'success');
+  }
+
+  function toggleExamDateEditor() {
+    const wrap = document.getElementById('home-neet-date-editor');
+    if (!wrap) return;
+    const willOpen = wrap.classList.contains('hidden');
+    wrap.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      const inp = document.getElementById('home-neet-date-input');
+      if (inp) {
+        inp.value = AppDB.getSettings().neetExamDate || '2027-05-02';
+        inp.focus();
+      }
+    }
+  }
+
+  function saveExamDate(val) {
+    const raw = String(val || document.getElementById('home-neet-date-input')?.value || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      return window.showToast('Please select a valid exam date.', 'warn');
+    }
+    AppDB.saveSettings({
+      neetExamDate: raw,
+      neetExamDateUpdatedAt: new Date().toISOString()
+    });
+    const setInp = document.getElementById('set-neet-date');
+    if (setInp) setInp.value = raw;
+    const wrap = document.getElementById('home-neet-date-editor');
+    if (wrap) wrap.classList.add('hidden');
+    renderHomeOverview();
+    const dt = new Date(`${raw}T00:00:00`);
+    window.showToast(`Exam date updated to ${dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}!`, 'success');
+  }
+
+  let updateCheckBusy = false;
+  async function checkForAppUpdates() {
+    if (updateCheckBusy) return;
+    if (!window.AppOTA || typeof AppOTA.manualCheckForUpdate !== 'function') {
+      return window.showToast('Update checker unavailable right now.', 'warn');
+    }
+    updateCheckBusy = true;
+    const topBtn = document.getElementById('top-update-btn');
+    const topIcon = document.getElementById('top-update-icon');
+    const setBtn = document.getElementById('settings-update-btn');
+    const statusBox = document.getElementById('ota-manual-status');
+
+    const applyStatus = ({ state, message }) => {
+      if (topBtn) topBtn.disabled = (state === 'checking' || state === 'updating' || state === 'reloading');
+      if (setBtn) {
+        setBtn.disabled = (state === 'checking' || state === 'updating' || state === 'reloading');
+        setBtn.innerText = state === 'checking' ? 'Checking...' : state === 'updating' ? 'Downloading...' : state === 'reloading' ? 'Reloading...' : '↻ Check for Updates';
+      }
+      if (topIcon) {
+        topIcon.classList.toggle('animate-spin', state === 'checking' || state === 'updating' || state === 'reloading');
+      }
+      if (statusBox) {
+        const cls = state === 'uptodate' || state === 'reloading' || state === 'ready'
+          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          : state === 'offline' || state === 'error'
+            ? 'bg-amber-50 border-amber-300 text-amber-900'
+            : 'bg-indigo-50 border-indigo-200 text-indigo-800';
+        statusBox.className = `p-2.5 rounded-xl border text-xs font-semibold ${cls}`;
+        statusBox.innerText = message;
+        statusBox.classList.remove('hidden');
+      }
+    };
+
+    try {
+      const res = await AppOTA.manualCheckForUpdate(applyStatus);
+      const toastType = (res && (res.state === 'uptodate' || res.state === 'reloading' || res.state === 'ready'))
+        ? 'success'
+        : (res && (res.state === 'offline' || res.state === 'error')) ? 'warn' : 'info';
+      if (res && res.state === 'uptodate') window.showToast(`You're up to date (${res.version}).`, 'success');
+      else if (res && res.state === 'offline') window.showToast(res.message || 'Offline — could not check updates.', 'warn');
+      else if (res && res.state === 'error') window.showToast(res.message || 'Update check failed.', 'warn');
+      else if (res && res.state === 'ready') window.showToast(`Update v${res.version} ready after your exam.`, 'info');
+      else if (res && res.state === 'reloading') window.showToast(`Updating to v${res.version} & reloading...`, toastType);
+    } finally {
+      updateCheckBusy = false;
+      if (topBtn) topBtn.disabled = false;
+      if (topIcon) topIcon.classList.remove('animate-spin');
+      if (setBtn && setBtn.innerText !== 'Reloading...') {
+        setBtn.disabled = false;
+        setBtn.innerText = '↻ Check for Updates';
+      }
+    }
   }
 
   function returnToDashboard(tab = 'bank') {
@@ -990,6 +1087,9 @@ window.AppUI = (() => {
     openQuickImportModal,
     closeQuickImportModal,
     openTrashFromSettings,
+    toggleExamDateEditor,
+    saveExamDate,
+    checkForAppUpdates,
     moveTestToFolder,
     handleFileUpload,
     loadFromTextarea,

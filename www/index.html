@@ -76,7 +76,7 @@
     /* Clean Multi-Page Print Layout + Filtered Mistakes-Only Print Mode */
     @media print {
       body, html { height: auto !important; overflow: visible !important; background: white !important; }
-      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box, #ota-update-banner, #launch-test-modal, #tag-manager-modal, #quick-tag-modal, #chapter-import-modal, #chapter-edit-modal, #global-search-modal, #custom-builder-modal, #quick-import-modal, #shortcuts-modal, #scratchpad-drawer { display: none !important; }
+      #setup-screen, #exam-shell, #pause-modal, #submit-modal, #sync-modal, #srs-drill-modal, #srs-editor-modal, #app-input-modal, #app-confirm-modal, #palette-sidebar, #interactive-review-screen, #toast-box, #ota-update-banner, #launch-test-modal, #tag-manager-modal, #quick-tag-modal, #chapter-import-modal, #chapter-edit-modal, #global-search-modal, #custom-builder-modal, #quick-import-modal, #shortcuts-modal, #scratchpad-drawer { display: none !important; }
       #results-screen { display: block !important; position: static !important; height: auto !important; overflow: visible !important; background: white !important; padding: 0 !important; }
       .print-hide { display: none !important; }
       body.print-mistakes-only .print-non-key { display: none !important; }
@@ -648,6 +648,7 @@
         </div>
         <div class="flex items-center gap-1.5 sm:gap-2 flex-none">
           <button id="pwa-install-btn" onclick="AppUI.triggerPwaInstall()" class="hidden px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs">Install</button>
+          <button id="top-update-btn" onclick="AppUI.checkForAppUpdates()" title="Check for Updates & Refresh" class="w-8 h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-sm font-bold disabled:opacity-50"><span id="top-update-icon" class="inline-block">↻</span></button>
           <button onclick="AppTools.openSearch()" title="Search all questions (Ctrl+K)" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1">
             <span>🔍</span><span class="hidden sm:inline">Search</span>
           </button>
@@ -669,12 +670,20 @@
 
           <!-- ==================== PANEL 1: CLEAN MODERN HOME DASHBOARD ==================== -->
           <div id="dash-panel-setup" class="space-y-4 sm:space-y-5">
-            <!-- Hero Card: NEET Countdown, Daily Goal & Quick Actions -->
+            <!-- Hero Card: Exam Countdown (Editable Date), Daily Goal & Quick Actions -->
             <div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-blue-900 text-white rounded-3xl p-4 sm:p-6 shadow-soft flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div class="space-y-2.5 flex-1 min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-indigo-100 text-[10px] font-bold uppercase tracking-wider">NEET Countdown</span>
-                  <span id="home-neet-date-label" class="text-[11px] text-indigo-200 font-medium">Target: May 2, 2027</span>
+                  <span class="px-2.5 py-0.5 rounded-full bg-white/15 text-indigo-100 text-[10px] font-bold uppercase tracking-wider">Exam Countdown</span>
+                  <button type="button" id="home-neet-date-btn" onclick="AppUI.toggleExamDateEditor()" title="Edit target exam date" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] text-indigo-100 font-semibold transition">
+                    <span id="home-neet-date-label">Set Exam Date</span>
+                    <span class="text-[10px] opacity-80">✎</span>
+                  </button>
+                </div>
+                <div id="home-neet-date-editor" class="hidden flex flex-wrap items-center gap-2 bg-white/10 border border-white/20 rounded-xl p-2 max-w-xs">
+                  <input id="home-neet-date-input" type="date" aria-label="Target exam date" onchange="AppUI.saveExamDate(this.value)" class="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg bg-white text-slate-900 text-xs font-bold focus:outline-none">
+                  <button type="button" onclick="AppUI.saveExamDate()" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-extrabold">Save</button>
+                  <button type="button" onclick="AppUI.toggleExamDateEditor()" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold">&times;</button>
                 </div>
                 <div class="flex items-baseline gap-3 flex-wrap">
                   <div class="flex items-baseline gap-1.5">
@@ -710,16 +719,16 @@
               </div>
             </div>
 
-            <!-- Resume Banner -->
-            <div id="resume-banner" class="hidden p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div class="min-w-0">
-                <div id="resume-banner-title" class="font-extrabold text-sm truncate">Unfinished Exam Found!</div>
-                <div id="resume-banner-desc" class="text-amber-800 mt-0.5">Pick up right where you left off with your saved timer and answers.</div>
+            <!-- Multiple Resumable Sessions List -->
+            <div id="resume-banner" class="hidden p-3.5 sm:p-4 bg-amber-50 border border-amber-300 rounded-2xl space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="font-extrabold text-xs sm:text-sm text-amber-950 truncate">⏯ Resumable Tests</span>
+                  <span id="resume-banner-count" class="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 text-[10px] font-extrabold">0</span>
+                </div>
+                <button type="button" onclick="AppUI.switchDashTab('history')" class="text-[11px] font-bold text-amber-900 hover:underline whitespace-nowrap">View All &rarr;</button>
               </div>
-              <div class="flex gap-2 flex-none">
-                <button onclick="AppExam.discardSavedState()" class="px-3 py-2 bg-white border border-amber-300 text-red-700 rounded-xl font-bold">Discard</button>
-                <button onclick="AppExam.resumeSavedTest()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold shadow-sm">Resume Test</button>
-              </div>
+              <div id="resume-banner-list" class="space-y-2 max-h-64 overflow-y-auto pr-0.5"></div>
             </div>
 
             <!-- KPI Row -->
@@ -748,22 +757,14 @@
 
             <!-- 2-Column Insights Grid -->
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
-              <!-- Left 7 Cols: Trend Chart + 12-Week Study Heatmap -->
+              <!-- Left 7 Cols: Trend Chart -->
               <div class="lg:col-span-7 space-y-4">
-                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-2.5">
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-2.5 h-full">
                   <div class="flex items-center justify-between">
                     <h2 class="font-extrabold text-sm text-slate-900">📈 Score &amp; Accuracy Trend</h2>
                     <button onclick="AppUI.switchDashTab('history')" class="text-xs font-bold text-indigo-600 hover:underline">Full Analytics</button>
                   </div>
                   <div id="home-trend-chart"></div>
-                </div>
-
-                <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-2.5">
-                  <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <h2 class="font-extrabold text-sm text-slate-900">🗓 12-Week Study Consistency</h2>
-                    <span class="text-[10px] font-semibold text-slate-400 whitespace-nowrap">Less ▢ ▥ ▣ More</span>
-                  </div>
-                  <div id="home-heatmap-grid"></div>
                 </div>
               </div>
 
@@ -799,25 +800,29 @@
             <div id="attempt-history-list" class="space-y-2.5"></div>
           </div>
 
-          <!-- ==================== PANEL 4: SRS SPEED-BUILDER ==================== -->
+          <!-- ==================== PANEL 4: SRS BUILDER (SUBJECT → CHAPTER) ==================== -->
           <div id="dash-panel-srs" class="hidden space-y-4">
             <div id="srs-stats-bar" class="grid grid-cols-3 gap-3"></div>
             <div id="srs-forecast-bar"></div>
             <div class="flex flex-wrap gap-2">
-              <button onclick="AppSRS.startDueDrill(false)" class="flex-1 min-w-[160px] py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm shadow-sm">
+              <button onclick="AppSRS.startDueDrill(false)" class="flex-1 min-w-[140px] py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-extrabold text-xs sm:text-sm shadow-sm">
                 ⚡ Start Due Drill
               </button>
+              <button onclick="AppSRS.openCardEditor()" class="px-3.5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-extrabold text-xs shadow-xs">
+                + New Card
+              </button>
               <button onclick="AppSRS.startCramDrill(3)" class="px-3.5 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs shadow-xs">
-                🔥 Cram Next 3d
+                🔥 Cram 3d
               </button>
               <button onclick="AppSRS.startDueDrill(true)" class="px-3.5 py-3 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs">
                 All Deck
               </button>
               <button onclick="AppUI.openSyncModal('settings')" class="px-3.5 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs">
-                ⚙ SRS Options
+                ⚙ Options
               </button>
             </div>
-            <div id="srs-cards-list" class="space-y-2.5"></div>
+            <div id="srs-filter-bar"></div>
+            <div id="srs-cards-list" class="space-y-3"></div>
           </div>
 
           <!-- ==================== PANEL 5: MISTAKE NOTEBOOK ==================== -->
@@ -952,6 +957,15 @@
           </div>
         </div>
 
+        <div class="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-bold text-emerald-950">↻ App Updates (OTA)</div>
+            <button type="button" id="settings-update-btn" onclick="AppUI.checkForAppUpdates()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold shadow-xs">↻ Check for Updates</button>
+          </div>
+          <p class="text-[11px] text-emerald-900">Pull the latest web bundle safely without wiping any saved tests, attempts, drafts, or SRS cards.</p>
+          <div id="ota-manual-status" class="hidden p-2.5 rounded-xl border text-xs font-semibold"></div>
+        </div>
+
         <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
           <div class="font-bold text-slate-900">🎨 Appearance &amp; Reading Mode</div>
           <div class="flex items-center justify-between gap-2">
@@ -971,8 +985,8 @@
           <div class="font-bold text-slate-900">🎯 Study Goals &amp; Exam Countdown</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label for="set-neet-date" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Target NEET Date</label>
-              <input id="set-neet-date" type="date" value="2027-05-02" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
+              <label for="set-neet-date" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Target Exam Date</label>
+              <input id="set-neet-date" type="date" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold text-xs">
             </div>
             <div>
               <label for="set-daily-goal" class="block text-[10px] font-bold text-slate-600 uppercase mb-1">Daily Question Goal</label>
@@ -1081,6 +1095,88 @@
         <button id="srs-btn-hard" onclick="AppSRS.rateCard('hard')" class="py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs">Hard</button>
         <button id="srs-btn-good" onclick="AppSRS.rateCard('good')" class="py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs">Good</button>
         <button id="srs-btn-easy" onclick="AppSRS.rateCard('easy')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs">Easy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- SRS CARD BUILDER / EDITOR MODAL (Subject → Chapter)                 -->
+  <!-- =================================================================== -->
+  <div id="srs-editor-modal" class="hidden fixed inset-0 z-[128] bg-slate-900/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 flex flex-col max-h-[92dvh]">
+      <div class="bg-gradient-to-r from-rose-700 to-indigo-900 text-white px-5 py-3.5 flex items-center justify-between flex-none">
+        <div>
+          <h3 id="srs-edit-modal-title" class="font-extrabold text-sm sm:text-base">New SRS Flashcard</h3>
+          <p class="text-[11px] text-rose-100">Supports inline <code>$...$</code> and display <code>$$...$$</code> math offline</p>
+        </div>
+        <button type="button" onclick="AppSRS.closeCardEditor()" class="text-white/80 hover:text-white text-2xl leading-none px-1">&times;</button>
+      </div>
+
+      <div class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="srs-edit-subject" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Subject</label>
+            <select id="srs-edit-subject" onchange="AppSRS.onEditorSubjectChange()" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold">
+              <option value="fld_physics">⚛ Physics</option>
+              <option value="fld_chemistry">🧪 Chemistry</option>
+              <option value="fld_biology">🧬 Biology</option>
+              <option value="unassigned">📦 Unassigned / General</option>
+            </select>
+          </div>
+          <div>
+            <label for="srs-edit-chapter" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Chapter</label>
+            <select id="srs-edit-chapter" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold">
+              <option value="">Unassigned / General</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="srs-edit-qtext" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Question / Prompt</label>
+          <textarea id="srs-edit-qtext" rows="2" placeholder="e.g. Moment of inertia of a solid sphere about its diameter is:" class="w-full px-3 py-2 border border-slate-300 rounded-xl select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-bold text-slate-500 uppercase">Options (pick the correct answer)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 p-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+              <input type="radio" name="srs-edit-correct" value="0" checked class="text-emerald-600 flex-none">
+              <input id="srs-edit-opt-0" type="text" placeholder="Option 1" class="flex-1 min-w-0 bg-white px-2 py-1 border border-slate-200 rounded-lg select-text">
+            </label>
+            <label class="flex items-center gap-2 p-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+              <input type="radio" name="srs-edit-correct" value="1" class="text-emerald-600 flex-none">
+              <input id="srs-edit-opt-1" type="text" placeholder="Option 2" class="flex-1 min-w-0 bg-white px-2 py-1 border border-slate-200 rounded-lg select-text">
+            </label>
+            <label class="flex items-center gap-2 p-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+              <input type="radio" name="srs-edit-correct" value="2" class="text-emerald-600 flex-none">
+              <input id="srs-edit-opt-2" type="text" placeholder="Option 3" class="flex-1 min-w-0 bg-white px-2 py-1 border border-slate-200 rounded-lg select-text">
+            </label>
+            <label class="flex items-center gap-2 p-1.5 bg-slate-50 border border-slate-200 rounded-xl">
+              <input type="radio" name="srs-edit-correct" value="3" class="text-emerald-600 flex-none">
+              <input id="srs-edit-opt-3" type="text" placeholder="Option 4" class="flex-1 min-w-0 bg-white px-2 py-1 border border-slate-200 rounded-lg select-text">
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label for="srs-edit-solution" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Explanation / Reflex Shortcut</label>
+          <textarea id="srs-edit-solution" rows="2" placeholder="e.g. $I = \frac{2}{5}MR^2$ (solid sphere)" class="w-full px-3 py-2 border border-slate-300 rounded-xl select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+        </div>
+
+        <div>
+          <label for="srs-edit-note" class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Personal Note (optional)</label>
+          <input id="srs-edit-note" type="text" placeholder="e.g. Don't confuse with hollow sphere (2/3 MR²)" class="w-full px-3 py-2 border border-slate-300 rounded-xl select-text focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+        </div>
+
+        <div id="srs-edit-preview" class="hidden p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-1"></div>
+      </div>
+
+      <div class="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 flex-none">
+        <button type="button" onclick="AppSRS.previewEditorMath()" class="px-3 py-2 bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 rounded-xl text-xs font-bold">Preview Math</button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="AppSRS.closeCardEditor()" class="px-3.5 py-2 bg-white border border-slate-200 text-slate-700 rounded-xl text-xs font-bold">Cancel</button>
+          <button type="button" onclick="AppSRS.saveCardFromEditor()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold shadow-sm">Save Card</button>
+        </div>
       </div>
     </div>
   </div>

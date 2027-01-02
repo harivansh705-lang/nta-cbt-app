@@ -966,9 +966,14 @@ window.AppLibrary = (() => {
   async function discardLaunchDraft() {
     if (!launchState || !launchState.latestDraft) return;
     const draftId = launchState.latestDraft.id;
-    launchState.latestDraft = null;
-    await AppExam.discardDraft(draftId);
-    renderLaunchModalUI();
+    await AppExam.discardDraft(draftId, {
+      onConfirmed: () => {
+        if (launchState && launchState.latestDraft && launchState.latestDraft.id === draftId) {
+          launchState.latestDraft = null;
+        }
+        renderLaunchModalUI();
+      }
+    });
   }
 
   function renderLaunchModalUI() {

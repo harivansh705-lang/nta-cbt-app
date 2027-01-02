@@ -210,6 +210,120 @@ window.AppOTA = (() => {
     }
   }
 
+  async function getInstalledVersion() {
+    try {
+      const updater = getCapacitorUpdater();
+      if (updater && typeof updater.current === 'function') {
+        const cur = await updater.current();
+        if (cur && cur.bundle && cur.bundle.version) {
+          return String(cur.bundle.version);
+        }
+      }
+    } catch (e) {}
+    try {
+      return localStorage.getItem(OTA_VERSION_KEY) || 'builtin';
+    } catch (e) {
+      return 'builtin';
+    }
+  }
+
+  async function manualCheckForUpdate(onStatus) {
+    const emit = (state, message, version = '') => {
+      try { if (typeof onStatus === 'function') onStatus({ state, message, version }); } catch (e) {}
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      emit('offline', 'Offline — connect to internet to check updates.');
+      return { state: 'offline', message: 'Offline — connect to internet to check updates.' };
+    }
+
+    emit('checking', 'Checking for updates...');
+
+    try {
+      const updater = getCapacitorUpdater();
+      const manifest = await fetchManifestWithTimeout();
+      if (!manifest || typeof manifest.version !== 'string') {
+        emit('error', 'Could not read update manifest. Try again.');
+        return { state: 'error', message: 'Could not read update manifest.' };
+      }
+
+      const remoteVersion = manifest.version.trim();
+      const remoteUrl = String(manifest.url || '').trim();
+      const currentVersion = await getInstalledVersion();
+
+      if (updater) {
+        notifyReady();
+        if (!isNewerVersion(remoteVersion, currentVersion)) {
+          emit('uptodate', `Up to date (${currentVersion === 'builtin' ? remoteVersion : currentVersion}).`, currentVersion);
+          return { state: 'uptodate', version: currentVersion };
+        }
+        if (!remoteUrl.startsWith('https://')) {
+          emit('error', 'Invalid update package URL.');
+          return { state: 'error', message: 'Invalid update package URL.' };
+        }
+
+        emit('updating', `Downloading v${remoteVersion}...`, remoteVersion);
+        const bundle = await updater.download({ url: remoteUrl, version: remoteVersion });
+        if (!bundle || !bundle.id) {
+          emit('error', 'Download failed. Staying on current version.');
+          return { state: 'error', message: 'Download failed.' };
+        }
+        pendingBundle = bundle;
+        pendingVersion = remoteVersion;
+        try {
+          if (typeof updater.next === 'function') await updater.next({ id: bundle.id });
+        } catch (e) {}
+
+        if (isBusyInExam()) {
+          emit('ready', `v${remoteVersion} ready — will apply after your exam.`, remoteVersion);
+          showUpdateBanner();
+          return { state: 'ready', version: remoteVersion };
+        }
+
+        emit('reloading', `Applying v${remoteVersion} & reloading...`, remoteVersion);
+        try { localStorage.setItem(OTA_VERSION_KEY, remoteVersion); } catch (e) {}
+        setTimeout(() => { updater.set({ id: bundle.id }).catch(() => {}); }, 250);
+        return { state: 'reloading', version: remoteVersion };
+      }
+
+      // Web / PWA / Electron renderer fallback (keeps OTA layer strictly web-safe)
+      if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(r => r.update().catch(() => {})));
+        } catch (e) {}
+      }
+
+      const newer = isNewerVersion(remoteVersion, currentVersion);
+      if (newer) {
+        if (isBusyInExam()) {
+          try { localStorage.setItem(OTA_VERSION_KEY, remoteVersion); } catch (e) {}
+          emit('ready', `v${remoteVersion} available — reload after your exam.`, remoteVersion);
+          return { state: 'ready', version: remoteVersion };
+        }
+        emit('reloading', `Update v${remoteVersion} found — reloading...`, remoteVersion);
+        try { localStorage.setItem(OTA_VERSION_KEY, remoteVersion); } catch (e) {}
+        if ('caches' in window && caches.keys) {
+          try {
+            const ks = await caches.keys();
+            await Promise.all(ks.filter(k => k.startsWith('nta-cbt-')).map(k => caches.delete(k)));
+          } catch (e) {}
+        }
+        setTimeout(() => { window.location.reload(); }, 350);
+        return { state: 'reloading', version: remoteVersion };
+      }
+
+      emit('uptodate', `Up to date (${remoteVersion}).`, remoteVersion);
+      return { state: 'uptodate', version: remoteVersion };
+    } catch (e) {
+      const msg = (typeof navigator !== 'undefined' && navigator.onLine === false)
+        ? 'Offline — connect to internet to check updates.'
+        : 'Update check failed — please try again.';
+      emit('offline', msg);
+      return { state: 'offline', message: msg };
+    }
+  }
+
   // Immediately clear any stale Service Worker cache inside native Capacitor APK
   // so old cached JS/CSS can never mismatch a newly loaded OTA bundle.
   try {
@@ -233,6 +347,8 @@ window.AppOTA = (() => {
   return {
     notifyReady,
     checkForUpdate,
+    manualCheckForUpdate,
+    getInstalledVersion,
     applyPendingUpdate,
     OTA_MANIFEST_URL
   };

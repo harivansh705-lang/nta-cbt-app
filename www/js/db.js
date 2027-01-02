@@ -129,6 +129,7 @@ window.AppDB = (() => {
     srsAlgorithm: 'classic', // 'classic' | 'fsrs'
     srsDailyCap: 0, // 0 = unlimited
     neetExamDate: '2027-05-02',
+    neetExamDateUpdatedAt: '',
     dailyGoalQs: 60,
     theme: 'light',
     keepLightExam: true,
@@ -541,8 +542,9 @@ window.AppDB = (() => {
   window.parseAskedCount = parseAskedCount;
 
   async function exportFullState() {
+    const cfg = getSettings();
     return {
-      schemaVersion: 6,
+      schemaVersion: 7,
       exportedAt: new Date().toISOString(),
       folders: await getAll('folders'),
       tests: await getAll('tests'),
@@ -550,13 +552,33 @@ window.AppDB = (() => {
       srs: await getAll('srs'),
       tags: await getAll('tags'),
       qtags: await getAll('qtags'),
-      drafts: await getAll('drafts')
+      drafts: await getAll('drafts'),
+      preferences: {
+        neetExamDate: cfg.neetExamDate || '2027-05-02',
+        updatedAt: cfg.neetExamDateUpdatedAt || ''
+      }
     };
   }
 
   async function mergeFullState(incoming) {
     if (!incoming || typeof incoming !== 'object') return exportFullState();
     const stores = ['folders', 'tests', 'attempts', 'srs', 'tags', 'qtags', 'drafts'];
+
+    // Merge safe synced preferences (editable exam date)
+    if (incoming.preferences && typeof incoming.preferences === 'object') {
+      const incPref = incoming.preferences;
+      const cfg = getSettings();
+      const incTs = String(incPref.updatedAt || '');
+      const locTs = String(cfg.neetExamDateUpdatedAt || '');
+      if (incPref.neetExamDate && /^\d{4}-\d{2}-\d{2}$/.test(String(incPref.neetExamDate))) {
+        if (!locTs || (incTs && incTs > locTs)) {
+          saveSettings({
+            neetExamDate: String(incPref.neetExamDate),
+            neetExamDateUpdatedAt: incTs || new Date().toISOString()
+          });
+        }
+      }
+    }
 
     // Merge non-draft stores first so completed attempt draftIds are available when merging drafts.
     for (const storeName of stores) {
